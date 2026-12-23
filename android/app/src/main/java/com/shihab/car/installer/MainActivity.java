@@ -847,7 +847,7 @@ public class MainActivity extends AppCompatActivity {
                         : "依赖：需要" + join(missing);
             case "cloud":
                 if (!connected) missing.add("连接车机");
-                if (!cloudUnlocked) missing.add("激活云端");
+                
                 return missing.isEmpty()
                         ? "依赖已满足：可直接安装云端应用"
                         : "依赖：需要" + join(missing);

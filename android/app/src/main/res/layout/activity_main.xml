@@ -523,7 +523,7 @@
                                 style="@style/CardDesc"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="按平台选择安装包，激活后一键装到车机" />
+                                android:text="按平台选择安装包，一键装到车机" />
                         </LinearLayout>
 
                         <TextView
@@ -535,7 +535,7 @@
                             android:paddingTop="5dp"
                             android:paddingEnd="10dp"
                             android:paddingBottom="5dp"
-                            android:text="未授权"
+                            android:text="准备就绪"
                             android:textColor="@color/gold"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -554,7 +554,7 @@
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
-                            android:contentDescription="授权"
+                            android:contentDescription="状态"
                             android:src="@drawable/ic_lock" />
 
                         <TextView
@@ -563,7 +563,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
-                            android:text="云端应用需授权后使用"
+                            android:text="云端应用"
                             android:textColor="@color/gold"
                             android:textSize="13sp" />
 
@@ -572,7 +572,7 @@
                             style="@style/BtnTinyPrimary"
                             android:layout_width="wrap_content"
                             android:layout_height="32dp"
-                            android:text="激活" />
+                            android:text="安装" />
                     </LinearLayout>
 
                     <TextView
@@ -643,7 +643,7 @@
                     style="@style/SectionHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="装一次 DiPlayStore，车机上永久使用商店内应用（需授权使用）" />
+                    android:text="装一次 DiPlayStore，车机上永久使用商店内应用" />
 
                 <LinearLayout
                     style="@style/CardSurface"
@@ -834,7 +834,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:lineSpacingExtra="4dp"
-                        android:text="· 只需要安装一次，完成授权后，商店内应用永久使用&#10;· 商店内应用支持覆盖安装，升级不丢数据&#10;· 分平台签名包，选对平台直接装"
+                        android:text="· 只需要安装一次，商店内应用永久使用&#10;· 商店内应用支持覆盖安装，升级不丢数据&#10;· 分平台签名包，选对平台直接装"
                         android:textColor="@color/text_2"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -1653,7 +1653,7 @@
                     style="@style/SectionHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="版本信息、云端授权与平台对照" />
+                    android:text="版本信息与平台对照" />
 
                 <LinearLayout
                     style="@style/CardSurface"

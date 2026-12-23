@@ -338,7 +338,7 @@ struct HomeView: View {
                     Text("iOS 版与安卓版的差别")
                         .font(.system(size: 14, weight: .semibold))
                 }
-                Text("• 连接方式只有无线 ADB，USB 直连受 iOS 系统限制不可用\n• 授权设备码按 iOS 设备生成，与安卓版不同，需要单独申请")
+                Text("• 连接方式只有无线 ADB，USB 直连受 iOS 系统限制不可用\n• 全程本地运行，不依赖云端")
                     .font(.system(size: 13))
                     .foregroundColor(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
