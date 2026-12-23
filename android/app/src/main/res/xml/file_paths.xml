@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 诊断日志写在 getExternalFilesDir(null) 下 -->
+    <external-files-path name="diplay_files" path="." />
+    <cache-path name="diplay_cache" path="." />
+</paths>

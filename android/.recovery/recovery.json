@@ -1,0 +1,33 @@
+{
+  "project": "CarInstaller / 车机直装助手 界面重设计",
+  "designer_id": "des_d652dc73d8ae",
+  "created_at": "2026-12-03",
+  "operations": [
+    {
+      "op": "create_design",
+      "idempotency_key": "carinstaller-design-mobile-home-20261203-r01",
+      "design_request_id": "drq_f9851abe835f4e608275cfb0",
+      "project_id": "prj_57f2b2132abc",
+      "job_id": "run_3818666f96d6",
+      "scope": "基准页 mobile-home，1 张，9:16，1.5K",
+      "status": "ready",
+      "proposal_pages": 1
+    },
+    {
+      "op": "quote_images",
+      "idempotency_key": "carinstaller-quote-mobile-home-20261203-r01",
+      "quote_id": "gqt_86a22748444c",
+      "design_request_id": "drq_f9851abe835f4e608275cfb0",
+      "image_count": 1,
+      "image_model_name": "Pro",
+      "image_spec": "1.5K / 9:16 / 1152x2048",
+      "estimated_credits": 50,
+      "reservation_credits": 50,
+      "available_credits": 180,
+      "prior_consumed_credits": 20,
+      "can_run": true,
+      "expires_at": "2026-12-03T03:45:53Z",
+      "status": "awaiting_user_confirmation"
+    }
+  ]
+}

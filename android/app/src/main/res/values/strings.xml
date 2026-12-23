@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DiPlay工具箱</string>
+    <!-- 版本号由 MainActivity 在运行时从 APK 读取并改写，这里只做首屏占位 -->
+    <string name="app_version">版本 3.0.0</string>
+    <string name="app_maker">制作人 智能化小安</string>
+    <string name="app_footer">版本 3.0.0 · 制作人 智能化小安</string>
+    <string name="app_changelog">功能说明：
+
+【本地安装】
+选择本地 APK 直接安装到车机，先校验车机 shell 权限再推送。
+
+【平台签名】
+按车机平台生成签名安装包，支持自定义序列号。
+
+【连接与排查】
+支持双公头+OTG 自动连接、无线 ADB，设备列表可查看所有 USB 设备并做 USB 检测；终端与日志页辅助排查。</string>
+    <string name="app_free_notice">本工具箱基础功能免费，如付费购买请申请退款，欢迎关注抖音智能化小安</string>
+    <string name="app_disclaimer">本工具用于在自有车机上安装应用，安装过程需要用户本人确认授权，并承担使用风险。\n\n一、本工具只做安装包推送与安装，不修改、不破解车机系统，也不提供任何第三方应用的下载与破解服务。\n\n二、通过本工具安装的应用由用户自行选择，由此引发的兼容问题、功能异常或行车安全风险，由使用者自行承担。\n\n三、本工具不收集、不上传任何个人信息，诊断日志仅保存在本机，可随时在日志页清除。\n\n四、本工具为自主实现，界面、配色与素材均为自有，未包含任何第三方应用的设计、代码或素材。</string>
+</resources>

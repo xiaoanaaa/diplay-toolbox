@@ -1,0 +1,21 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+
+# 构建产物
+*.ipa
+Payload/
+build.log
+*.dSYM.zip
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 本地备份文件（不提交）
+*.bak-*
+*.bak

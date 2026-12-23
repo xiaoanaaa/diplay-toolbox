@@ -1,0 +1,237 @@
+name: Simulator Screenshots
+
+# 在 macOS runner 上启动 iOS 模拟器，真跑 App 并逐页截图。
+# 只手动触发：改代码时不必每次都跑（主流水线已经负责出 ipa）。
+on:
+  workflow_dispatch:
+    inputs:
+      wait_seconds:
+        description: 每页启动后等待秒数（等云端清单加载）
+        required: false
+        default: "10"
+
+env:
+  BUNDLE_ID: com.xiaoan.diplay.ios
+
+jobs:
+  sim:
+    name: iOS 模拟器实跑截图
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          xcodebuild -version
+          echo "--- 可用运行时 ---"
+          xcrun simctl list runtimes
+
+      - name: 构建模拟器版本
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project DiPlay.xcodeproj \
+            -scheme DiPlay \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath simbuild \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO \
+            build 2>&1 | tee sim-build.log
+
+      - name: 构建失败摘要
+        if: failure()
+        run: |
+          grep -n "error:" sim-build.log | sed -n '1,60p' || echo "（没有 error: 行）"
+
+      # Appetize 只收模拟器构建的 zip（不收设备版 ipa），这里顺手打好包
+      - name: 打包模拟器 .app（供 Appetize）
+        run: |
+          APP="simbuild/Build/Products/Debug-iphonesimulator/DiPlay.app"
+          test -d "$APP" || { echo "::error::没有 .app 产物"; exit 1; }
+          ditto -c -k --sequesterRsrc --keepParent "$APP" DiPlay-sim.zip
+          ls -lh DiPlay-sim.zip
+          echo "版本: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist") ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist"))"
+          echo "架构: $(lipo -archs "$APP/DiPlay")"
+
+      - name: 启动模拟器并安装
+        id: sim
+        run: |
+          APP="simbuild/Build/Products/Debug-iphonesimulator/DiPlay.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::模拟器产物缺失"
+            ls -R simbuild/Build/Products 2>/dev/null | sed -n '1,40p'
+            exit 1
+          fi
+
+          UDID=$(xcrun simctl list devices available -j | /usr/bin/python3 tools/pick_simulator.py)
+          if [ -z "$UDID" ]; then
+            echo "::error::没有可用的 iPhone 模拟器"
+            xcrun simctl list devices available
+            exit 1
+          fi
+
+          echo "模拟器: $UDID"
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance light 2>/dev/null || true
+          xcrun simctl status_bar "$UDID" override \
+            --time "9:41" --batteryState charged --batteryLevel 100 \
+            --wifiBars 3 --cellularBars 4 2>/dev/null || true
+
+          xcrun simctl install "$UDID" "$APP"
+          echo "已安装 $APP"
+          echo "UDID=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: 逐页启动截图
+        env:
+          UDID: ${{ steps.sim.outputs.UDID }}
+          WAIT: ${{ github.event.inputs.wait_seconds || '10' }}
+        run: |
+          set -u
+          mkdir -p shots
+
+          shoot() {
+            name="$1"; shift
+            echo "=== $name 参数: $* ==="
+            xcrun simctl launch --terminate-running-process \
+              --stdout="/tmp/$name.out" --stderr="/tmp/$name.err" \
+              "$UDID" "$BUNDLE_ID" "$@" || echo "::warning::launch 失败 $name"
+            sleep "$WAIT"
+            xcrun simctl io "$UDID" screenshot "shots/$name.png"
+            size=$(stat -f%z "shots/$name.png")
+            echo "  shots/$name.png  $size bytes"
+            if [ "$size" -lt 20000 ]; then
+              echo "::warning::$name 截图偏小（${size}B），可能是白屏"
+              sed -n '1,30p' "/tmp/$name.out" 2>/dev/null || true
+              sed -n '1,30p' "/tmp/$name.err" 2>/dev/null || true
+            fi
+          }
+
+          shoot 01-home          --tab=0
+          shoot 02-cloud-wt      --tab=1 --platform=wt
+          shoot 03-cloud-unit    --tab=1 --platform=unit
+          shoot 04-cloud-55p     --tab=1 --platform=55p
+          shoot 05-store         --tab=2
+          shoot 06-console       --tab=3
+          shoot 07-about         --tab=4
+
+          echo "--- 截图清单 ---"
+          ls -lh shots
+
+      - name: 重签名端到端自检
+        id: selftest
+        env:
+          UDID: ${{ steps.sim.outputs.UDID }}
+        run: |
+          set -o pipefail
+          DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
+          echo "沙盒: $DATA"
+          mkdir -p "$DATA/Documents"
+          cp testdata/sample.apk "$DATA/Documents/in.apk"
+          rm -f "$DATA/Documents/selftest.txt" "$DATA/Documents/out.apk"
+
+          xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" \
+            --selftest-sign --serial=adf2a6e17d73b1e4
+
+          for _ in $(seq 1 25); do
+            [ -f "$DATA/Documents/selftest.txt" ] && break
+            sleep 2
+          done
+          echo "--- selftest.txt ---"
+          cat "$DATA/Documents/selftest.txt" || { echo "::error::自检没有输出"; exit 1; }
+          grep -q "^OK" "$DATA/Documents/selftest.txt" || { echo "::error::重签名失败"; exit 1; }
+          cp "$DATA/Documents/selftest.txt" selftest.txt
+          cp "$DATA/Documents/out.apk" out.apk
+          ls -l out.apk
+
+      - name: 用官方 apksigner 验签
+        run: |
+          set -o pipefail
+          curl -sSL -o bt.zip https://dl.google.com/android/repository/build-tools_r34-macosx.zip
+          unzip -q bt.zip
+          ASP=$(find . -name apksigner.jar -path "*lib*" | head -1)
+          echo "apksigner: $ASP"
+          java -jar "$ASP" verify -v --print-certs --min-sdk-version 21 out.apk | tee verify.txt
+
+          echo "--- 证书序列号 ---"
+          keytool -printcert -jarfile out.apk | tee cert.txt | sed -n '1,12p'
+
+          grep -q "Verified using v1 scheme (JAR signing): true" verify.txt \
+            || { echo "::error::v1 验签失败"; exit 1; }
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt \
+            || { echo "::error::v2 验签失败"; exit 1; }
+          tr -d ':' < cert.txt | tr 'A-F' 'a-f' | grep -q "adf2a6e17d73b1e4" \
+            || { echo "::error::证书序列号不是 adf2a6e17d73b1e4"; exit 1; }
+
+          # 10000 天会把 notAfter 顶到 2054 年；若误用 UTCTime 会被解析成 1954，证书等于已过期
+          UNTIL=$(grep -o "until: .*" cert.txt | head -1)
+          echo "有效期至：$UNTIL"
+          echo "$UNTIL" | grep -Eq "until: .* 20[3-9][0-9]" \
+            || { echo "::error::证书有效期异常（notAfter 不在 2030-2099）"; exit 1; }
+          echo "端到端验签通过：v1 + v2 有效，序列号与有效期正确"
+
+      - name: 上传自检产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sign-selftest
+          path: |
+            out.apk
+            verify.txt
+            cert.txt
+            selftest.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: 沙盒兜底安装包验证
+        env:
+          UDID: ${{ steps.sim.outputs.UDID }}
+        run: |
+          set -u
+          # 把自检产物放进 App 沙盒 Documents/DiPlay，验证「App 目录里的安装包」兜底入口
+          if [ ! -f out.apk ]; then
+            echo "::warning::没有 out.apk，跳过"
+            exit 0
+          fi
+          DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE_ID" data)
+          mkdir -p "$DATA/Documents/DiPlay"
+          cp out.apk "$DATA/Documents/DiPlay/自检包.apk"
+          ls -lh "$DATA/Documents/DiPlay"
+          xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE_ID" --tab=0 || true
+          sleep 8
+          xcrun simctl io "$UDID" screenshot "shots/08-sandbox.png"
+          size=$(stat -f%z "shots/08-sandbox.png")
+          echo "  shots/08-sandbox.png  $size bytes"
+          if [ "$size" -lt 20000 ]; then
+            echo "::warning::08-sandbox 截图偏小"
+          fi
+
+      - name: 应用是否还活着（进程检查）
+        if: always()
+        env:
+          UDID: ${{ steps.sim.outputs.UDID }}
+        run: |
+          echo "--- 运行中的 App 进程 ---"
+          xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -i diplay || echo "（未找到进程，可能已退出）"
+          echo "--- 设备日志里与 DiPlay 相关的最后 40 行 ---"
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact 2>/dev/null \
+            | grep -i diplay | sed -n '1,40p' || echo "（无相关日志）"
+
+      - name: 上传截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-shots
+          path: |
+            shots/
+            sim-build.log
+            DiPlay-sim.zip
+          if-no-files-found: warn
+          retention-days: 30

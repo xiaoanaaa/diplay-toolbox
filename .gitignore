@@ -1,0 +1,42 @@
+# 签名与密钥（绝不入库）
+*.jks
+*.keystore
+*.p12
+*.pem
+*.pk8
+*.key
+*.p8
+signing.properties
+local.properties
+.env
+.env.*
+keystore/
+signing/
+
+# 备份与临时文件
+*.bak
+*.bak-*
+*.old
+*.orig
+*.tmp
+*.swp
+
+# 构建产物
+build/
+.gradle/
+dist/
+dist_nuitka_*/
+__pycache__/
+*.pyc
+*.apk
+*.ipa
+*.exe
+*.dll
+*.zip
+*.log
+
+# IDE / 系统
+.idea/
+.vscode/
+.DS_Store
+desktop.ini

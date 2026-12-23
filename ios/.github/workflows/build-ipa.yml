@@ -1,0 +1,189 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+env:
+  PROJECT: DiPlay.xcodeproj
+  SCHEME: DiPlay
+  APP_NAME: DiPlay
+
+jobs:
+  build:
+    name: 编译并打包 ad-hoc 签名 IPA
+    # macos-14 在部分账号上已退役（job 直接被 cancel），macos-latest 别名当前排队即被取消，
+    # 固定 macos-15 秒接。
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          xcodebuild -version
+          echo "--- 可用 scheme ---"
+          xcodebuild -project "$PROJECT" -list
+
+      - name: 读取版本号
+        id: ver
+        run: |
+          # Info.plist 里写的是 $(MARKETING_VERSION) 占位符，PlistBuddy 读到的是字面量，
+          # 直接拼进文件名会被 bash 当命令执行，所以从工程文件里取真实值。
+          V=$(sed -n 's/.*MARKETING_VERSION = \(.*\);/\1/p' "$PROJECT/project.pbxproj" | sed -n '1p' | tr -d '[:space:]')
+          B=$(sed -n 's/.*CURRENT_PROJECT_VERSION = \(.*\);/\1/p' "$PROJECT/project.pbxproj" | sed -n '1p' | tr -d '[:space:]')
+          case "$V" in ''|*'$('*) V="1.5.1" ;; esac
+          case "$B" in ''|*'$('*) B="1" ;; esac
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "build=$B" >> "$GITHUB_OUTPUT"
+          echo "版本 $V ($B)"
+
+      - name: 构建（未签名）
+        run: |
+          # 默认 shell 是 bash -e，不带 pipefail：xcodebuild | tee 时编译失败会被 tee 的
+          # 退出码吞掉，流水线显示 success 却产出空壳 ipa（踩过一次）。
+          set -o pipefail
+          xcodebuild \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            ONLY_ACTIVE_ARCH=NO \
+            build 2>&1 | tee build.log
+
+      - name: 提取错误摘要
+        if: failure()
+        run: |
+          echo "========== error 行 =========="
+          grep -n "error:" build.log | sed -n '1,80p' || echo "（没有 error: 行）"
+          echo "========== warning 行（前 30） =========="
+          grep -n "warning:" build.log | sed -n '1,30p' || true
+
+      - name: 平台签名（ad-hoc）
+        run: |
+          APP="build/Build/Products/Release-iphoneos/${APP_NAME}.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::未找到 ${APP_NAME}.app，构建产物缺失"
+            ls -R build/Build/Products 2>/dev/null | sed -n '1,40p'
+            exit 1
+          fi
+          BIN_SIZE=$(stat -f%z "$APP/${APP_NAME}" 2>/dev/null || echo 0)
+          echo "主二进制 $BIN_SIZE 字节"
+          if [ "$BIN_SIZE" -lt 300000 ]; then
+            echo "::error::主二进制只有 ${BIN_SIZE} 字节，明显是编译失败的残缺产物"
+            exit 1
+          fi
+
+          echo "===== 产物结构 ====="
+          ls -1 "$APP"
+
+          # ad-hoc 签名不需要证书，标识固定为 "-"，签出来 Signature=adhoc。
+          # 规则：由内向外，先签内嵌二进制，再签外层 bundle，否则外层 CodeResources 校验不过。
+
+          if [ -d "$APP/Frameworks" ]; then
+            echo "===== 签内嵌 framework / dylib ====="
+            find "$APP/Frameworks" -maxdepth 2 \( -name "*.framework" -o -name "*.dylib" \) -print0 |
+            while IFS= read -r -d '' item; do
+              echo "  codesign -s - $item"
+              codesign --force --sign - --timestamp=none "$item"
+            done
+          fi
+
+          if [ -d "$APP/PlugIns" ]; then
+            echo "===== 签内嵌 appex ====="
+            find "$APP/PlugIns" -maxdepth 1 -name "*.appex" -print0 |
+            while IFS= read -r -d '' item; do
+              echo "  codesign -s - $item"
+              codesign --force --sign - --timestamp=none "$item"
+            done
+          fi
+
+          echo "===== 签主 bundle ====="
+          codesign --force --sign - --timestamp=none "$APP"
+
+          echo "===== 签名校验（--strict）====="
+          codesign --verify --deep --strict --verbose=2 "$APP"
+
+          echo "===== 签名详情 ====="
+          codesign -dvvv "$APP" 2>&1 | sed -n '1,25p'
+
+          test -d "$APP/_CodeSignature" || { echo "::error::未生成 _CodeSignature 目录"; exit 1; }
+          test -f "$APP/_CodeSignature/CodeResources" || { echo "::error::缺少 CodeResources"; exit 1; }
+          echo "OK: 签名已写入 _CodeSignature/CodeResources"
+
+      - name: 打包 IPA（adhoc）
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          APP="build/Build/Products/Release-iphoneos/${APP_NAME}.app"
+          rm -rf Payload dist-verify
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          IPA="${APP_NAME}-${VERSION}-adhoc.ipa"
+          rm -f "$IPA"
+          # ditto 保留权限位与符号链接，比 zip 更符合 iOS 安装包要求
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload "$IPA"
+          test -f "$IPA" || { echo "::error::ipa 未生成"; exit 1; }
+          ls -lh "$IPA"
+
+          echo "--- IPA 内容（前 20 项）---"
+          # 不要用 head，pipefail 下 SIGPIPE(141) 会让整步判失败
+          unzip -l "$IPA" | sed -n '1,20p'
+
+          echo "===== 解包复验：确认签名随包带出 ====="
+          mkdir -p dist-verify
+          /usr/bin/ditto -x -k "$IPA" dist-verify
+          VAPP="dist-verify/Payload/${APP_NAME}.app"
+          test -d "$VAPP/_CodeSignature" || { echo "::error::ipa 内无 _CodeSignature"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$VAPP"
+          codesign -dvv "$VAPP" 2>&1 | sed -n '1,12p'
+          echo "SHA256=$(shasum -a 256 "$IPA" | awk '{print $1}')" | tee ipa-sha256.txt
+          echo "IPA_NAME=$IPA" >> "$GITHUB_ENV"
+
+      - name: 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: DiPlay-ipa-${{ steps.ver.outputs.version }}-adhoc
+          path: |
+            ${{ env.IPA_NAME }}
+            ipa-sha256.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 上传构建日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: 打 tag 时发布到 Release
+        if: startsWith(github.ref, 'refs/tags/') && success()
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.IPA_NAME }}
+          body: |
+            ## DiPlay 工具箱 iOS ${{ steps.ver.outputs.version }} (${{ steps.ver.outputs.build }})
+
+            **已按 iOS 平台规则签名（ad-hoc）**：`codesign --sign -`，签名为 `Signature=adhoc`，
+            `_CodeSignature/CodeResources` 完整，`codesign --verify --deep --strict` 通过。
+
+            ad-hoc 签名的本质是「签名完整但无 Apple 信任链」，所以：
+            - TrollStore / 越狱设备：可直接安装
+            - 普通未越狱设备：需 Sideloadly / AltStore 用你自己的 Apple ID 重签后安装（免费账号 7 天）
+            - macOS：`xcrun devicectl device install app` 亦需先重签
+
+            功能：无线 ADB 连车机、云端商店（Ed25519 验签 + SHAKE256 解密）、装 APK、应用管理、终端。
+            不支持 USB 直连（iOS 系统限制）。

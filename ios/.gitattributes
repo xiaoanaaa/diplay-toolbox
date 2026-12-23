@@ -1,0 +1,7 @@
+# 统一换行，避免 Windows 上 checkout 出 CRLF 影响 shell 脚本与 CI
+* text=auto eol=lf
+
+# 二进制
+*.png binary
+*.ipa binary
+*.xcassets binary

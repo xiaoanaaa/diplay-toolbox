@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  插入 USB 时用来匹配设备、触发授权并把本工具拉到前台。
+
+  注意：这里的 class/subclass/protocol 取的是**设备描述符**的 class，
+  不是接口的 class。车机大多是复合设备（MTP + 调试口），设备 class 是 0，
+  只写 255/66/1 会导致插入后不弹授权、也不自动拉起 App，
+  表现为「这根线认不出来」。所以除了标准 ADB 设备，也要把复合设备包进来。
+
+  覆盖的设备类：
+    0    = 复合设备（MTP + ADB 等），车机最常见的形态
+    255  = 厂商自定义（标准 ADB 调试口就属于这一类）
+    239  = 杂项设备（Miscellaneous，不少安卓机 MTP 模式上报这个值）
+    6    = 静态图像类（部分车机 MTP 模式）
+    2    = 通讯类（CDC，部分车机把调试口报成虚拟串口）
+  最后一条不含 class，表示「任何设备都匹配」，
+  兜住设备描述符类值乱报、不在上表里的机型。
+-->
+<resources>
+    <!-- 标准 ADB 设备：设备 class 直接是 255/66/1 -->
+    <usb-device class="255" subclass="66" protocol="1" />
+    <!-- 调试口变体 -->
+    <usb-device class="255" subclass="66" />
+    <usb-device class="255" subclass="255" protocol="255" />
+    <usb-device class="255" />
+    <!-- 复合设备（MTP + ADB 等），车机最常见的形态 -->
+    <usb-device class="0" />
+    <!-- 杂项设备：不少安卓机在 MTP 模式下把设备类报成 239 -->
+    <usb-device class="239" />
+    <!-- 部分车机在 MTP 模式下上报为静态图像类 -->
+    <usb-device class="6" subclass="1" protocol="1" />
+    <usb-device class="6" />
+    <!-- 通讯类（CDC）：车机把调试口做成虚拟串口时 -->
+    <usb-device class="2" />
+    <!-- 兜底：设备描述符类值异常的机型也要能拉起 App 弹授权 -->
+    <usb-device />
+</resources>

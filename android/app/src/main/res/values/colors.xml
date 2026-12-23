@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v8 蓝白温和体系 -->
+    <color name="primary">#2C6FB5</color>
+    <color name="primary_dark">#215690</color>
+    <color name="primary_soft">#E8F1F9</color>
+    <color name="primary_ink">#215690</color>
+    <color name="bg_light">#F2F6FA</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_2">#F6F9FC</color>
+    <color name="surface_3">#EBF0F6</color>
+    <color name="line">#E6EBF1</color>
+
+    <color name="text_1">#1D242E</color>
+    <color name="text_2">#586372</color>
+    <color name="text_3">#9AA4B1</color>
+    <color name="text_4">#C0C7D0</color>
+    <color name="text_hint">#9AA4B1</color>
+
+    <color name="gold">#8A7A55</color>
+    <color name="gold_soft">#FBF6EA</color>
+    <color name="gold_line">#E7DEC6</color>
+    <color name="danger">#D0574F</color>
+    <color name="danger_soft">#FCEDEC</color>
+    <color name="success">#3A9B78</color>
+    <color name="success_soft">#E7F4EF</color>
+    <color name="warn">#B0781F</color>
+    <color name="terminal_bg">#121821</color>
+
+    <!-- 兼容旧引用 -->
+    <color name="accent">#2C6FB5</color>
+    <color name="bg_dark">#121821</color>
+    <color name="text_light">#FFFFFF</color>
+    <color name="text_green">#3A9B78</color>
+    <color name="btn_install">#2C6FB5</color>
+    <color name="btn_start">#2C6FB5</color>
+    <color name="btn_warning">#B0781F</color>
+</resources>
