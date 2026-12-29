@@ -9,6 +9,5 @@ public class DiPlayApp extends Application {
     public void onCreate() {
         super.onCreate();
         CrashLog.install(this);
-        Integrity.warmUp(this);
     }
 }

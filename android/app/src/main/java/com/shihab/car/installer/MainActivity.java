@@ -58,42 +58,15 @@ import java.util.concurrent.RejectedExecutionException;
  * DiPlay工具箱手机版：通用车机 APK 直装工具箱。
  *
  * 板块与交互沿用 v8 交互原型：
- *  直装 / 签名 / 云端 / 应用 / 终端 / 日志 / 教程 / 关于，
+ *  直装 / 签名 / 终端 / 日志 / 教程 / 关于，
  *  顶部汉堡菜单切换板块，底部常驻版本与制作人。
  */
 public class MainActivity extends AppCompatActivity {
 
     private static final int REQ_PICK_APK = 101;
 
-    /** DiPlayStore 应用商店包名 */
-    private static final String STORE_PKG = "com.diplay.store";
     private static final String PREF = "car_installer";
     private static final String KEY_DISCLAIMER_ACK = "disclaimer_ack";
-
-    /**
-     * 云端模块：清单文件后缀、显示名、包名。
-     *
-     * 这里只负责「显示名」和「排序」；清单里出现的其它条目也会自动列出来，
-     * 名称取文件名，包名与版本取自云端清单，所以云端加新应用不用改 App。
-     */
-    private static final String[][] MODULES = {
-            {"DiPlay-jyj", "DiPlay 九月季", "com.shihab.diplay.hudtest"},
-            {"DiPlay-fxb", "DiPlay 发行版", "com.shihab.diplay"},
-            {"CarUp", "CarUp", "com.carup.car"},
-            {"carlink", "Carlink 互联", "com.wt.phonelink"},
-            {"carlink飞屏版", "Carlink 飞屏版", "com.syncore.carlink"},
-            {"ICCOACarlink", "ICCOA Carlink", "com.ucarhu.demo"},
-            {"OpenHC", "OpenHC 互联", "io.github.gcbond.openhc"},
-            {"Auto", "Auto 导航（高德）", "com.autonavi.amapauto"},
-            {"BaiduMap", "百度地图车机版", "com.baidu.naviauto"},
-            {"qsmusic", "QSMusic 汽水音乐", "com.luna.music.car"},
-            {"qqmusiccar", "QQ音乐车机版", "com.tencent.qqmusiccar"},
-            {"酷我音乐", "酷我音乐", "cn.kuwo.kwmusiccazz"},
-            {"xbq", "悬浮球", "com.shere.assistivetouch"},
-            {"氢桌面", "氢桌面", "com.mcar.auto"},
-            {"卸载Hook", "卸载Hook", "com.changan.uninstallhook"},
-            {"自启动软件", "自启动软件", "de.defim.apk.autostarter"},
-    };
 
     /** 导航菜单：板块名、图标、页面 */
     private static final String[][] NAV_ITEMS = {
@@ -167,25 +140,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvApkLaunchCmd;
     private TextView tvApkLaunchOut;
 
-    // 云端
-    private TextView cloudLockChip;
-    private TextView cloudLockText;
-    private View btnUnlock;
-    private Spinner spinnerCloudPlatform;
-    private TextView depCloud;
-    private TextView tvCloudMeta;
-    private LinearLayout cloudAppList;
 
-    // 商店
-    private Spinner spinnerStorePlatform;
-    private TextView tvStoreInfo;
-    private MaterialButton btnStoreInstall;
-    private TextView depStore;
-    private View storeProgress;
-    private ProgressBar storeProgressBar;
-    private TextView tvStoreProgressText;
-    private EditText etStoreSerial;
-    private MaterialButton btnStoreSignInstall;
 
     // 应用
 
@@ -229,10 +184,6 @@ public class MainActivity extends AppCompatActivity {
     // 关于
     private LinearLayout aboutFacts;
     private LinearLayout aboutPlats;
-    private TextView tvUpdateStatus;
-    /** 最近一次从云端拉到并验签通过的更新清单，供关于页显示「更新内容」用 */
-    private volatile AppUpdate.Info cachedUpdateInfo;
-    private volatile boolean updateInfoLoading;
 
     // 使用教程
     private LinearLayout guideSteps;
@@ -248,21 +199,7 @@ public class MainActivity extends AppCompatActivity {
     private long signApkSize;
     private File signedFile;
     private String signedFileName = "";
-    private RemoteManifest.Result cloudManifest;
-    private int cloudPlatformIndex = 0;
-    /** 上次拉云端清单的时刻，用于进入云端页时做节流刷新 */
-    private long manifestStamp = 0L;
-    private boolean manifestLoading = false;
-    /** 清单来源说明，展示在云端页元信息行 */
-    private String manifestNote = "";
     private int signPlatformIndex = 0;
-    private int storePlatformIndex = 0;
-    /** 商店页「自定义签名并安装」选中的本地 APK */
-    private boolean cloudUnlocked = false;
-    private boolean autoCheckDone = false;
-    private String licenseKey = "";
-    private java.util.Map<String, License.Entry> licenseList;
-    private String licenseReason = "";
     private String connectedDeviceName = "";
     private String pickTarget = "";
     private volatile boolean destroyed = false;
@@ -381,7 +318,6 @@ public class MainActivity extends AppCompatActivity {
             installedPkgs.clear();
             renderConnBar();
             renderDeps();
-            renderCloudList();
         }));
         adbManager.initDiagLog();
         adbManager.setUsbChangeListener(this::onUsbChanged);
@@ -393,15 +329,12 @@ public class MainActivity extends AppCompatActivity {
         setupActions();
 
         renderAll();
-        loadCloudManifest();
-        restoreLicense();
         appendLog("就绪。诊断日志: " + adbManager.getDiagLogPath());
         if (getIntent() != null
                 && android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(getIntent().getAction())) {
             main.postDelayed(usbAttachRunnable, 1200);
         }
         if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean(KEY_DISCLAIMER_ACK, false)) {
-            autoCheckUpdate();
         } else {
             showFreeNoticeDialog();
         }
@@ -427,22 +360,12 @@ public class MainActivity extends AppCompatActivity {
                     getSharedPreferences(PREF, MODE_PRIVATE).edit()
                             .putBoolean(KEY_DISCLAIMER_ACK, true).apply();
                     appendLog("已确认免责声明");
-                    autoCheckUpdate();
                 })
                 .show();
     }
 
-    /** 纯本地版：无云端授权 */
-    private void restoreLicense() {
-    }
 
-    /** 纯本地版：无云端授权名单刷新 */
-    private void refreshLicense() {
-    }
 
-    /** 纯本地版：无云端授权名单 */
-    private void applyLicenseList(java.util.Map<String, License.Entry> list, String error) {
-    }
 
     @Override
     protected void onNewIntent(Intent intent) {
@@ -528,23 +451,7 @@ public class MainActivity extends AppCompatActivity {
         tvApkLaunchCmd = findViewById(R.id.tvApkLaunchCmd);
         tvApkLaunchOut = findViewById(R.id.tvApkLaunchOut);
 
-        cloudLockChip = findViewById(R.id.cloudLockChip);
-        cloudLockText = findViewById(R.id.cloudLockText);
-        btnUnlock = findViewById(R.id.btnUnlock);
-        spinnerCloudPlatform = findViewById(R.id.spinnerCloudPlatform);
-        depCloud = findViewById(R.id.depCloud);
-        tvCloudMeta = findViewById(R.id.tvCloudMeta);
-        cloudAppList = findViewById(R.id.cloudAppList);
 
-        spinnerStorePlatform = findViewById(R.id.spinnerStorePlatform);
-        tvStoreInfo = findViewById(R.id.tvStoreInfo);
-        btnStoreInstall = findViewById(R.id.btnStoreInstall);
-        depStore = findViewById(R.id.depStore);
-        storeProgress = findViewById(R.id.storeProgress);
-        storeProgressBar = findViewById(R.id.storeProgressBar);
-        tvStoreProgressText = findViewById(R.id.tvStoreProgressText);
-        etStoreSerial = findViewById(R.id.etStoreSerial);
-        btnStoreSignInstall = findViewById(R.id.btnStoreSignInstall);
 
 
         tvTerminalSub = findViewById(R.id.tvTerminalSub);
@@ -584,7 +491,6 @@ public class MainActivity extends AppCompatActivity {
         aboutFacts = findViewById(R.id.aboutFacts);
         aboutPlats = findViewById(R.id.aboutPlats);
         guideSteps = findViewById(R.id.guideSteps);
-        tvUpdateStatus = findViewById(R.id.tvUpdateStatus);
     }
 
     // ==================== 导航菜单 ====================
@@ -651,25 +557,9 @@ public class MainActivity extends AppCompatActivity {
     // ==================== 平台下拉 ====================
 
     private void setupSpinners() {
-        spinnerCloudPlatform.setAdapter(new PlatformAdapter(this, Platform.ALL));
         spinnerSignPlatform.setAdapter(new PlatformAdapter(this, Platform.SIGN_ALL));
-        spinnerStorePlatform.setAdapter(new PlatformAdapter(this, Platform.ALL));
-        spinnerCloudPlatform.setSelection(0);
         spinnerSignPlatform.setSelection(0);
-        spinnerStorePlatform.setSelection(0);
 
-        spinnerCloudPlatform.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (cloudPlatformIndex == position) return;
-                cloudPlatformIndex = position;
-                renderCloudList();
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
         spinnerSignPlatform.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
@@ -678,18 +568,6 @@ public class MainActivity extends AppCompatActivity {
                 signCustomBox.setVisibility(position == Platform.SIGN_ALL.length - 1
                         ? View.VISIBLE : View.GONE);
                 resetSign();
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-        spinnerStorePlatform.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (storePlatformIndex == position) return;
-                storePlatformIndex = position;
-                refreshStoreState();
             }
 
             @Override
@@ -806,8 +684,6 @@ public class MainActivity extends AppCompatActivity {
         renderDeps();
         renderApk();
         renderSign();
-        renderCloudLock();
-        renderCloudList();
         renderLogs();
         renderGuide();
         renderAbout();
@@ -845,22 +721,11 @@ public class MainActivity extends AppCompatActivity {
                 return missing.isEmpty()
                         ? "依赖已满足：" + deviceLabel() + " · 可直接安装"
                         : "依赖：需要" + join(missing);
-            case "cloud":
-                if (!connected) missing.add("连接车机");
-                
-                return missing.isEmpty()
-                        ? "依赖已满足：可直接安装云端应用"
-                        : "依赖：需要" + join(missing);
             case "sign":
                 if (signApk == null) missing.add("选择安装包");
                 if (!connected) missing.add("连接车机（安装签名包时）");
                 return missing.isEmpty()
                         ? "依赖已满足：可签名，签名后可直接装到车机"
-                        : "依赖：需要" + join(missing);
-            case "store":
-                if (!connected) missing.add("连接车机");
-                return missing.isEmpty()
-                        ? "依赖已满足：" + deviceLabel() + " · 可直接安装 DiPlayStore"
                         : "依赖：需要" + join(missing);
             default:
                 return "";
@@ -882,9 +747,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void renderDeps() {
         applyDep(depInstall, depText("install"));
-        applyDep(depCloud, depText("cloud"));
         applyDep(depSign, depText("sign"));
-        applyDep(depStore, depText("store"));
     }
 
     private void applyDep(TextView view, String text) {
@@ -931,9 +794,6 @@ public class MainActivity extends AppCompatActivity {
         tvSignShellPwd.setText(isDefault ? "默认" : "已自定义");
     }
 
-    /** 纯本地版：无云端授权状态 */
-    private void renderCloudLock() {
-    }
 
     private void renderLogs() {
         tvLogCount.setText("共 " + logs.size() + " 条");
@@ -982,7 +842,7 @@ public class MainActivity extends AppCompatActivity {
     private void renderAbout() {
         aboutFacts.removeAllViews();
         addFact("应用名称", getString(R.string.app_name));
-        addFact("版本", appVersion(), "更新内容", v -> showChangelogSheet());
+        addFact("版本", appVersion());
         addFact("制作人", "智能化小安");
 
         // 崩溃日志：有记录才可点，用户反馈时直接复制发给作者，不用再猜闪退原因
@@ -992,7 +852,6 @@ public class MainActivity extends AppCompatActivity {
                 crashCount == 0 ? null : "复制最近一份",
                 crashCount == 0 ? null : v -> copyLatestCrash());
 
-        prefetchChangelog();
 
         aboutPlats.removeAllViews();
         LayoutInflater inflater = LayoutInflater.from(this);
@@ -1004,37 +863,8 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /**
-     * 关于页「更新内容」：显示云端清单里的说明，这样发新版本时说明自动跟着变，
-     * 不用把文案编译进 APK（以前编译进 strings.xml，装完就永远滞后）。
-     * 拿不到（无网/清单异常）时才回退到内置文案。
-     */
-    private void showChangelogSheet() {
-        // 纯本地版：直接显示编译进 APK 的本地说明，不联网
-        openNoteSheet("版本 " + appVersion() + " 说明", getString(R.string.app_changelog));
-    }
 
-    /** 纯本地版：无需预拉云端说明 */
-    private void prefetchChangelog() {
-    }
 
-    /** 云端版本比本机新时标注「最新版本」，否则就是本机这份的说明 */
-    private String changelogTitle(AppUpdate.Info info) {
-        return (info.versionCode > appVersionCode() ? "最新版本 " : "版本 ")
-                + info.version + " 更新内容";
-    }
-
-    private void finishChangelogSheet(AppUpdate.Info info) {
-        postUi(() -> {
-            if (destroyed) return;
-            if (info != null && !info.notes.isEmpty()) {
-                cachedUpdateInfo = info;
-                openNoteSheet(changelogTitle(info), info.notes);
-            } else {
-                openNoteSheet("更新内容（离线）", getString(R.string.app_changelog));
-            }
-        });
-    }
 
     private void renderGuide() {
         guideSteps.removeAllViews();
@@ -1099,59 +929,9 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // ==================== 版本更新 ====================
 
-    /** 启动后静默检查一次更新，有新版本才弹出提醒；未获云端授权时不联网 */
-    private void autoCheckUpdate() {
-        // 纯本地版：移除启动联网检查更新
-    }
 
-    /** 拉取签名清单，比对版本号；未获云端授权时先去激活 */
-    private void checkUpdate() {
-        // 纯本地版：已移除云端更新检查，仅显示当前版本
-        tvUpdateStatus.setText("当前版本 " + appVersion());
-        appendLog("当前版本 " + appVersion());
-    }
 
-    private void showUpdateSheet(AppUpdate.Info info) {
-        BottomSheetDialog dialog = openNoteSheet("发现新版本 " + info.version, info.notes);
-        LinearLayout body = sheetBody(dialog);
-        body.addView(buildSheetAction("新版本 " + info.version,
-                "安装包 " + formatSize(info.entry.size), null));
-        addSheetAction(dialog, "取消", false, v -> dialog.dismiss());
-        addSheetAction(dialog, "下载并安装", true, v -> {
-            dialog.dismiss();
-            downloadUpdate(info);
-        });
-    }
-
-    private void downloadUpdate(AppUpdate.Info info) {
-        File dir = new File(getCacheDir(), "update");
-        if (!dir.exists() && !dir.mkdirs()) {
-            toast("无法创建缓存目录");
-            return;
-        }
-        final File dest = new File(dir, info.file);
-        tvUpdateStatus.setText("正在下载新版本…");
-        submitWorker(() -> {
-            try {
-                AppUpdate.download(info, dest, (done, total) -> {
-                    final int pct = total > 0 ? (int) (done * 100 / total) : 0;
-                    postUi(() -> tvUpdateStatus.setText("下载中 " + pct + "%"));
-                });
-                postUi(() -> {
-                    tvUpdateStatus.setText("下载完成，正在打开安装界面…");
-                    installApkFile(dest);
-                });
-            } catch (Exception e) {
-                postUi(() -> {
-                    tvUpdateStatus.setText("更新包下载失败：" + e.getMessage());
-                    toast("更新包下载失败");
-                    appendLog("更新包下载失败: " + e.getMessage());
-                });
-            }
-        });
-    }
 
     /** 把本地 APK 交给系统安装器 */
     private void installApkFile(File apk) {
@@ -1666,7 +1446,6 @@ public class MainActivity extends AppCompatActivity {
                 tvApkProgressText.setText(ok ? "安装成功：" + localApkPkg : "安装失败，请查看日志");
                 if (ok) {
                     installedPkgs.add(localApkPkg);
-                    renderCloudList();
                     toast("已安装到车机");
                     appendLog("本地 APK 安装完成：" + localApkPkg + " " + localApkVersion);
                     btnLaunchApk.setVisibility(View.VISIBLE);
@@ -1758,162 +1537,17 @@ public class MainActivity extends AppCompatActivity {
         return null;
     }
 
-    // ==================== 云端车机应用 ====================
 
-    /** 进入云端页时的节流间隔：这段时间内不重复拉清单 */
-    private static final long MANIFEST_MIN_INTERVAL = 30_000L;
 
-    /** 纯本地版：无云端清单 */
-    private void loadCloudManifest() {
-    }
 
-    /** 纯本地版：无云端清单 */
-    private void loadCloudManifest(boolean force) {
-    }
 
-    /** 纯本地版：无云端应用列表 */
-    private void renderCloudList() {
-    }
 
-    /** 云端页顶部那行小字：清单更新时间与本平台条目数，方便确认到底刷没刷到 */
-    private void renderCloudMeta() {
-        if (tvCloudMeta == null) return;
-        if (cloudManifest == null) {
-            tvCloudMeta.setText("云端清单加载中…");
-            return;
-        }
-        String prefix = Platform.ALL[cloudPlatformIndex].prefix + "-";
-        int count = 0;
-        for (String fileName : cloudManifest.files.keySet()) {
-            if (fileName.startsWith(prefix)) count++;
-        }
-        StringBuilder sb = new StringBuilder();
-        sb.append("清单 ").append(formatManifestTime(cloudManifest.generatedAt))
-                .append(" · 本平台 ").append(count).append(" 个应用");
-        if (manifestNote != null && !manifestNote.isEmpty()) sb.append(" · ").append(manifestNote);
-        tvCloudMeta.setText(sb.toString());
-    }
 
-    /** 清单里的 UTC 时间转成本机时区展示，解析失败就原样显示 */
-    private String formatManifestTime(String iso) {
-        if (iso == null || iso.isEmpty()) return "时间未知";
-        try {
-            SimpleDateFormat in = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
-            in.setTimeZone(TimeZone.getTimeZone("UTC"));
-            Date date = in.parse(iso.trim());
-            SimpleDateFormat out = new SimpleDateFormat("MM-dd HH:mm", Locale.US);
-            return date == null ? iso : out.format(date);
-        } catch (Exception e) {
-            return iso;
-        }
-    }
-
-    private View buildCloudRow(LayoutInflater inflater, String name, String pkg,
-                               RemoteManifest.FileEntry entry, String fileName) {
-        View row = inflater.inflate(R.layout.item_app_row, cloudAppList, false);
-        TextView icon = row.findViewById(R.id.tvAppIcon);
-        icon.setText(name.isEmpty() ? "?" : name.substring(0, 1));
-        ((TextView) row.findViewById(R.id.tvName)).setText(name);
-        // 云端应用只展示名称、版本和大小
-        row.findViewById(R.id.tvPkg).setVisibility(View.GONE);
-        String ver = entry.version.isEmpty() ? "版本未知" : "版本 " + entry.version;
-        ((TextView) row.findViewById(R.id.tvMeta)).setText(ver + " · 大小 " + formatSize(entry.size));
-
-        boolean installed = !pkg.isEmpty() && installedPkgs.contains(pkg);
-        TextView badge = row.findViewById(R.id.tvBadge);
-        badge.setVisibility(installed ? View.VISIBLE : View.GONE);
-        badge.setText("已安装");
-
-        MaterialButton btnInstall = row.findViewById(R.id.btnAction1);
-        MaterialButton btnLaunch = row.findViewById(R.id.btnAction2);
-        btnLaunch.setVisibility(pkg.isEmpty() ? View.GONE : View.VISIBLE);
-        btnLaunch.setText("启动");
-        if (installed) {
-            btnInstall.setVisibility(View.GONE);
-            btnLaunch.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.primary_soft)));
-            btnLaunch.setTextColor(getColor(R.color.primary_ink));
-        } else {
-            btnInstall.setVisibility(View.VISIBLE);
-            btnInstall.setText("安装");
-        }
-        row.findViewById(R.id.tvActions).setAlpha(cloudUnlocked ? 1f : 0.45f);
-
-        btnInstall.setOnClickListener(v -> {
-            if (!cloudUnlocked) {
-                openUnlockSheet();
-                return;
-            }
-            installCloudApp(name, pkg, entry, fileName, btnInstall);
-        });
-        btnLaunch.setOnClickListener(v -> {
-            if (!adbManager.isConnected()) {
-                toast("请先连接车机");
-                return;
-            }
-            submitWorker(() -> {
-                final String result = CarApps.launch(adbManager, pkg);
-                postUi(() -> reportLaunch(name, pkg, result));
-            });
-        });
-        return row;
-    }
-
-    private void installCloudApp(String name, String pkg, RemoteManifest.FileEntry entry,
-                                 String fileName, MaterialButton btnInstall) {
-        if (!adbManager.isConnected()) {
-            toast("请先连接车机");
-            appendLog("warn", "安装云端应用需要已连接的车机");
-            return;
-        }
-        btnInstall.setEnabled(false);
-        submitWorker(() -> {
-            try {
-                RemoteManifest.Result manifest = cloudManifest;
-                if (manifest == null) manifest = CloudApk.loadBundled(this);
-                if (manifest == null) throw new Exception("云端清单未加载，请联网后重试");
-                RemoteManifest.FileEntry fe = manifest.files.get(fileName);
-                if (fe == null) throw new Exception("云端清单中没有该资源");
-
-                File dir = new File(getCacheDir(), "cloud");
-                if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建缓存目录");
-                File dest = new File(dir, fileName);
-
-                CloudApk.Progress progress = (done, total) -> {
-                    final int pct = total > 0 ? (int) (done * 100 / total) : 0;
-                    postUi(() -> btnInstall.setText("下载 " + pct + "%"));
-                };
-                CloudApk.download(manifest, fileName, dest, progress, License.storedKey(MainActivity.this));
-                postUi(() -> btnInstall.setText("安装中"));
-
-                final boolean ok = adbManager.installApk(dest.getAbsolutePath(),
-                        "ci_cloud_" + Math.abs(fileName.hashCode()) + ".apk", pkg);
-                postUi(() -> {
-                    btnInstall.setEnabled(true);
-                    if (ok) {
-                        if (!pkg.isEmpty()) installedPkgs.add(pkg);
-                        renderCloudList();
-                        toast(name + " 安装成功");
-                        appendLog("云端安装完成：" + pkg + " " + fe.version);
-                    } else {
-                        toast("安装失败");
-                        appendLog("error", "云端安装失败：" + pkg);
-                    }
-                });
-            } catch (Exception e) {
-                postUi(() -> {
-                    btnInstall.setEnabled(true);
-                    toast("失败: " + e.getMessage());
-                    appendLog("error", "云端安装失败：" + e.getMessage());
-                });
-            }
-        });
-    }
 
     // ==================== 车机已装应用（仅内部状态） ====================
 
     /**
-     * 只把车机已安装包名读进 installedPkgs，用来标记云端应用/商店是否已安装。
-     * 原「应用」页已移除，不再渲染列表。
+     * 只把车机已安装包名读进 installedPkgs，用于本地安装时的覆盖判断。
      */
     private void refreshInstalledPkgs() {
         if (adbManager == null || !adbManager.isConnected()) return;
@@ -1930,8 +1564,6 @@ public class MainActivity extends AppCompatActivity {
                 if (pkgs.isEmpty()) return;
                 installedPkgs.clear();
                 installedPkgs.addAll(pkgs);
-                renderCloudList();
-                refreshStoreState();
             });
         });
     }
@@ -2126,96 +1758,6 @@ public class MainActivity extends AppCompatActivity {
         return sb.toString();
     }
 
-    // ==================== 云端授权 ====================
-
-    private void openUnlockSheet() {
-        BottomSheetDialog dialog = openSheet("激活云端应用", null, null);
-        LinearLayout body = sheetBody(dialog);
-
-        View codeRow = LayoutInflater.from(this).inflate(R.layout.sheet_input, body, false);
-        ((TextView) codeRow.findViewById(R.id.tvLabel)).setText("本机设备码（不可修改，长按复制）");
-        final EditText codeInput = codeRow.findViewById(R.id.etInput);
-        codeInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        codeInput.setText(License.deviceCode(this));
-        // 设备码由本机 ANDROID_ID + 机型算出，校验时也永远用本机值，
-        // 锁成只读，避免被误导成“可以填别的设备码来激活”。
-        codeInput.setKeyListener(null);
-        codeInput.setFocusable(false);
-        codeInput.setFocusableInTouchMode(false);
-        codeInput.setCursorVisible(false);
-        codeInput.setLongClickable(true);
-        codeInput.setOnLongClickListener(v -> {
-            copyToClipboard(License.deviceCode(this));
-            toast("设备码已复制");
-            return true;
-        });
-        body.addView(codeRow);
-
-        View licRow = LayoutInflater.from(this).inflate(R.layout.sheet_input, body, false);
-        ((TextView) licRow.findViewById(R.id.tvLabel)).setText("授权码");
-        final EditText licInput = licRow.findViewById(R.id.etInput);
-        licInput.setHint("XXXX-XXXX-XXXX-XXXX");
-        licInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        body.addView(licRow);
-
-        final TextView status = new TextView(this);
-        status.setTextSize(13f);
-        status.setTextColor(getColor(R.color.text_3));
-        status.setPadding(0, dp(10), 0, 0);
-        status.setText("激活需要联网，授权与设备绑定，换机或恢复出厂后需要重新激活。");
-        body.addView(status);
-
-        TextView buyLink = new TextView(this);
-        buyLink.setText("获取授权：请联系「抖音-智能化小安」，说明设备码后获取授权码。");
-        buyLink.setTextSize(13f);
-        buyLink.setTextColor(getColor(R.color.primary));
-        buyLink.setPadding(0, dp(10), 0, 0);
-        body.addView(buyLink);
-
-        addSheetAction(dialog, "取消", false, v -> dialog.dismiss());
-        addSheetAction(dialog, "激活", true, v -> {
-            final String key = License.normalize(licInput.getText().toString());
-            if (key.length() != 16) {
-                status.setText("授权码应为 16 位");
-                return;
-            }
-            status.setText("正在联网校验授权…");
-            submitWorker(() -> {
-                String error;
-                java.util.Map<String, License.Entry> list = null;
-                try {
-                    list = License.fetchList(this);
-                    error = License.check(this, list, key);
-                } catch (Exception e) {
-                    error = e.getMessage();
-                }
-                final String err = error;
-                final java.util.Map<String, License.Entry> fetched = list;
-                postUi(() -> {
-                    if (err != null) {
-                        status.setText(err);
-                        appendLog("warn", "云端授权失败：" + err);
-                        return;
-                    }
-                    License.saveKey(this, key);
-                    licenseKey = key;
-                    licenseList = fetched;
-                    licenseReason = "";
-                    cloudUnlocked = true;
-                    dialog.dismiss();
-                    renderCloudLock();
-                    renderCloudList();
-                    renderAbout();
-                    renderDeps();
-                    autoCheckUpdate();
-                    toast("激活成功");
-                    appendLog("云端授权通过：" + License.statusText(this, licenseList, licenseKey));
-                });
-            });
-        });
-    }
 
     private void copyToClipboard(String text) {
         try {
@@ -2266,214 +1808,9 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // ==================== 商店（DiPlayStore） ====================
 
-    /** 商店安装包在云端清单里的文件名 */
-    private static String storeFileName(Platform platform) {
-        return platform.prefix + "-DiPlayStore.apk";
-    }
 
-    /** 刷新商店页的车机状态与云端商店包版本；本页不检查工具箱授权 */
-    private void refreshStoreState() {
-        if (tvStoreInfo == null) return;
-        boolean installed = installedPkgs.contains(STORE_PKG);
-        Platform platform = Platform.ALL[storePlatformIndex];
-        String version = "";
-        RemoteManifest.Result manifest = cloudManifest;
-        if (manifest != null) {
-            RemoteManifest.FileEntry entry = manifest.files.get(storeFileName(platform));
-            if (entry != null && entry.version != null) version = entry.version.trim();
-        }
-        StringBuilder sb = new StringBuilder();
-        sb.append("车机状态：").append(installed ? "已安装，再次安装即覆盖升级" : "未安装");
-        sb.append('\n');
-        if (!version.isEmpty()) {
-            sb.append("云端商店版本：").append(version);
-        } else {
-            sb.append("云端商店版本：读取中…");
-        }
-        sb.append('\n');
-        sb.append("安装包：").append(storeFileName(platform));
-        tvStoreInfo.setText(sb.toString());
-    }
 
-    /** 下载（或取内置）当前平台商店包并装到车机 */
-    private void installStoreApp() {
-        final Platform platform = Platform.ALL[storePlatformIndex];
-        final String fileName = storeFileName(platform);
-        if (adbManager == null || !adbManager.isConnected()) {
-            toast("请先连接车机");
-            appendLog("warn", "安装商店需要已连接的车机");
-            return;
-        }
-        btnStoreInstall.setEnabled(false);
-        storeProgress.setVisibility(View.VISIBLE);
-        storeProgressBar.setProgress(5);
-        tvStoreProgressText.setText("准备「" + platform.name + "」平台商店包…");
-        submitWorker(() -> {
-            try {
-                // 安全加固后无内置清单：进入商店页时若异步清单尚未加载完，
-                // 这里同步拉一次，避免误报"清单里没有商店包"。
-                if (cloudManifest == null) {
-                    RemoteManifest.Result fresh = CloudApk.refreshRemote(License.storedKey(MainActivity.this));
-                    if (fresh != null) cloudManifest = fresh;
-                }
-                File dir = new File(getCacheDir(), "store");
-                if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建商店缓存目录");
-                File dest = new File(dir, fileName);
-                RemoteManifest.Result manifest = cloudManifest;
-                RemoteManifest.FileEntry entry = manifest == null ? null : manifest.files.get(fileName);
-                String source;
-                if (entry != null) {
-                    final long total = entry.size > 0 ? entry.size : 1;
-                    CloudApk.Progress progress = (done, size) -> {
-                        final int pct = (int) (done * 100 / total);
-                        postUi(() -> {
-                            storeProgressBar.setProgress(Math.max(5, Math.min(70, pct * 7 / 10)));
-                            tvStoreProgressText.setText("从云端下载商店包 " + pct + "%");
-                        });
-                    };
-                    CloudApk.download(manifest, fileName, dest, progress, License.storedKey(MainActivity.this));
-                    source = "云端 " + (entry.version == null || entry.version.isEmpty()
-                            ? "" : entry.version);
-                } else {
-                    // 安全加固：已移除内置旧商店包，全部走云端签名清单
-                    throw new Exception("云端清单里没有「" + platform.name
-                            + "」的商店包，请联网后重试");
-                }
-                final String src = source.trim().isEmpty() ? "云端" : source.trim();
-                postUi(() -> {
-                    storeProgressBar.setProgress(80);
-                    tvStoreProgressText.setText("已取到安装包（" + src + "），正在推送并安装…");
-                });
-                final boolean ok = adbManager.installApk(dest.getAbsolutePath(),
-                        "ci_store_" + platform.prefix + ".apk", STORE_PKG);
-                postUi(() -> {
-                    btnStoreInstall.setEnabled(true);
-                    storeProgressBar.setProgress(100);
-                    tvStoreProgressText.setText(ok
-                            ? "安装成功：DiPlayStore（" + src + "）"
-                            : "安装失败，请查看日志页的 pm install 输出");
-                    if (ok) {
-                        installedPkgs.add(STORE_PKG);
-                        refreshStoreState();
-                        toast("DiPlayStore 已装到车机");
-                        appendLog("商店安装完成：" + STORE_PKG + "（" + src + " · " + platform.name + "）");
-                    } else {
-                        toast("安装失败");
-                        appendLog("error", "商店安装失败：" + platform.name + "（" + src + "）");
-                    }
-                });
-            } catch (Exception e) {
-                final String msg = e.getMessage();
-                postUi(() -> {
-                    btnStoreInstall.setEnabled(true);
-                    storeProgressBar.setProgress(0);
-                    tvStoreProgressText.setText("失败：" + msg);
-                    toast("失败: " + msg);
-                    appendLog("error", "商店安装失败：" + msg);
-                });
-            }
-        });
-    }
-
-    /**
-     * 自定义签名安装：取云端梧桐平台的商店包，按使用者填写的序列号重新签名后装到车机。
-     *
-     * 商店自身不钉死证书指纹（完整性只校验 dex），所以换证书重签后仍能正常运行。
-     * 但车机上若已装过其他证书签的商店，覆盖安装会因签名不一致被系统拒绝，
-     * 需要先卸载旧版——这种情况在日志里给出提示。
-     */
-    private void signAndInstallStoreApk() {
-        if (adbManager == null || !adbManager.isConnected()) {
-            toast("请先连接车机");
-            appendLog("warn", "签名安装需要已连接的车机");
-            return;
-        }
-        final String customSerial = etStoreSerial.getText().toString().trim();
-        if (!customSerial.matches("(?i)[0-9a-f]{1,32}")) {
-            toast("请填写 1-32 位十六进制证书序列号");
-            etStoreSerial.requestFocus();
-            return;
-        }
-        final String serialHex = customSerial.toLowerCase(Locale.US);
-        btnStoreSignInstall.setEnabled(false);
-        storeProgress.setVisibility(View.VISIBLE);
-        storeProgressBar.setProgress(10);
-        tvStoreProgressText.setText("正在取云端商店包…");
-        submitWorker(() -> {
-            try {
-                // 与 installStoreApp 同理：无内置清单时同步兜底拉取
-                if (cloudManifest == null) {
-                    RemoteManifest.Result fresh = CloudApk.refreshRemote(License.storedKey(MainActivity.this));
-                    if (fresh != null) cloudManifest = fresh;
-                }
-                File dir = new File(getCacheDir(), "store");
-                if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建商店缓存目录");
-                final String fileName = storeFileName(Platform.ALL[0]);
-                final File base = new File(dir, fileName);
-
-                RemoteManifest.Result manifest = cloudManifest;
-                RemoteManifest.FileEntry entry = manifest == null ? null : manifest.files.get(fileName);
-                if (entry != null) {
-                    final long total = entry.size > 0 ? entry.size : 1;
-                    CloudApk.Progress progress = (done, size) -> {
-                        final int pct = (int) (done * 100 / total);
-                        postUi(() -> {
-                            storeProgressBar.setProgress(Math.max(10, Math.min(50, pct / 2)));
-                            tvStoreProgressText.setText("从云端下载商店包 " + pct + "%");
-                        });
-                    };
-                    CloudApk.download(manifest, fileName, base, progress, License.storedKey(MainActivity.this));
-                } else {
-                    // 安全加固：已移除内置旧商店包，全部走云端签名清单
-                    throw new Exception("云端清单里没有商店包「" + fileName + "」，请联网后重试");
-                }
-
-                postUi(() -> {
-                    storeProgressBar.setProgress(55);
-                    tvStoreProgressText.setText("正在按序列号 " + serialHex + " 生成密钥与证书…");
-                });
-                final File out = new File(dir, "store-custom-" + serialHex + ".apk");
-                final ApkSignHelper.Result result = ApkSignHelper.sign(base, out,
-                        serialHex, ApkSignHelper.readMinSdk(this, base));
-                postUi(() -> {
-                    storeProgressBar.setProgress(80);
-                    tvStoreProgressText.setText("签名完成（序列号 " + result.serialHex + "），正在安装…");
-                });
-
-                final boolean ok = adbManager.installApk(out.getAbsolutePath(),
-                        "ci_storesign_" + System.currentTimeMillis() + ".apk", STORE_PKG);
-                postUi(() -> {
-                    btnStoreSignInstall.setEnabled(true);
-                    storeProgressBar.setProgress(100);
-                    tvStoreProgressText.setText(ok
-                            ? "自定义签名并安装完成：" + out.getName()
-                            : "安装失败，请查看日志页的 pm install 输出");
-                    if (ok) {
-                        installedPkgs.add(STORE_PKG);
-                        refreshStoreState();
-                        toast("已签名并装到车机");
-                        appendLog("自定义签名安装完成：" + STORE_PKG + "（序列号 " + serialHex + "）");
-                    } else {
-                        toast("安装失败");
-                        appendLog("error", "自定义签名安装失败：" + STORE_PKG
-                                + "（序列号 " + serialHex
-                                + "；若车机上已装其它证书签的商店，需先卸载再装）");
-                    }
-                });
-            } catch (Exception e) {
-                final String msg = e.getMessage();
-                postUi(() -> {
-                    btnStoreSignInstall.setEnabled(true);
-                    storeProgressBar.setProgress(0);
-                    tvStoreProgressText.setText("失败：" + msg);
-                    toast("失败: " + msg);
-                    appendLog("error", "自定义签名失败：" + msg);
-                });
-            }
-        });
-    }
 
     // ==================== APK 平台签名 ====================
 
@@ -2570,7 +1907,6 @@ public class MainActivity extends AppCompatActivity {
                 tvSignInstallProgressText.setText(ok ? "安装成功" : "安装失败，请查看日志");
                 if (ok) {
                     installedPkgs.add(signApkPkg);
-                    renderCloudList();
                     toast("签名包已安装到车机");
                     appendLog("签名包安装完成：" + signedFileName);
                     btnLaunchSigned.setVisibility(View.VISIBLE);

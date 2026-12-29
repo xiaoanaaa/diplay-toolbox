@@ -740,10 +740,10 @@ public class AdbManager {
 
     // ==================== 高层操作 ====================
 
-    // 长安车机定制shell需要密码认证（电脑版通过stdin管道自动输入 adb36987）
-    private static final String SHELL_PASSWORD = "adb36987\n";
+    // 部分车机定制 shell 需要密码认证；本仓库不内置任何口令，需要时在界面上手动输入（setShellPassword）。
+    private static final String SHELL_PASSWORD = "";
 
-    /** 实际使用的密码，界面上可改回默认 */
+    /** 实际使用的密码，默认为空，界面上可设置 */
     private volatile String shellPassword = SHELL_PASSWORD;
 
     /** 覆盖车机 shell 密码；传空或 null 表示恢复默认 */
@@ -804,7 +804,7 @@ public class AdbManager {
     private String execShell(String command, int timeoutSeconds) throws Exception {
         StreamState ss = openStream("shell:" + command);
         try {
-            // 车机shell执行前要求输入密码，与电脑版 input='adb36987\n' 行为一致
+
             syncWrite(ss, shellPassword.getBytes("UTF-8"));
             logDebug("已自动输入车机shell密码");
             if (!ss.closeLatch.await(timeoutSeconds, TimeUnit.SECONDS)) {

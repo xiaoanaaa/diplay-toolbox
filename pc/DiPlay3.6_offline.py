@@ -31,10 +31,7 @@ import json
 
 from PIL import Image, ImageDraw, ImageFilter, ImageOps, ImageTk
 
-import apk_pack
 import apk_sign
-import cloud_apk
-import cloud_remote
 
 try:
     RESAMPLE = Image.Resampling.LANCZOS
@@ -42,6 +39,10 @@ try:
 except AttributeError:  # 兼容旧版 Pillow
     RESAMPLE = Image.LANCZOS
     RESAMPLE_FAST = Image.BILINEAR
+
+# 车机 shell 若开启密码认证，在此填入密码（默认不内置任何口令）。
+SHELL_PASSWORD = ''
+SHELL_INPUT = (SHELL_PASSWORD + chr(10)) if SHELL_PASSWORD else None
 
 try:
     import ctypes
@@ -707,218 +708,8 @@ def write_protection_report(text):
     return _write_status('protection_status.txt', text)
 
 
-def write_apk_pack_report(text):
-    return _write_status('apk_pack_status.txt', text)
-
-
-def write_cloud_report(text):
-    return _write_status('cloud_status.txt', text)
-
-
-def _cloud_cli(argv):
-    # 纯离线版：只校验内置清单，不提供远程清单拉取入口。
-    if '--verify-cloud-manifest' not in argv:
-        return None
-    try:
-        manifest = cloud_apk.load_manifest(get_base_dir())
-        source = 'embedded'
-    except Exception as e:
-        msg = '云端清单校验失败：%s' % e
-        try:
-            print(msg)
-        except Exception:
-            pass
-        write_cloud_report(msg + os.linesep)
-        return 4
-    if not manifest:
-        msg = '未找到云端清单 cloud_manifest.json'
-        try:
-            print(msg)
-        except Exception:
-            pass
-        write_cloud_report(msg + os.linesep)
-        return 3
-
-    names = sorted(manifest['files'])
-    lines = [
-        'source=' + source,
-        'base_url=' + manifest['base_url'],
-        'apk_count=%d' % len(names),
-    ] + names
-    text = os.linesep.join(lines) + os.linesep
-    try:
-        print(text)
-    except Exception:
-        pass
-    write_cloud_report(text)
-    return 0
-
-
-def _pack_cli(argv):
-    pack_arg = None
-    for a in argv:
-        low = a.lower()
-        if (low == '--apk-pack-info' or low == '--verify-apk-pack'
-                or low.startswith('--verify-apk-pack=')):
-            pack_arg = a
-            break
-    if not pack_arg:
-        return None
-
-    exe = apk_pack.find_pack_exe()
-    if not exe:
-        msg = '未内置 APK 资源包（本版安装包按车型从云端下载，属正常）'
-        try:
-            print(msg)
-        except Exception:
-            pass
-        write_apk_pack_report(msg + os.linesep)
-        return 3
-    try:
-        index = apk_pack.read_index(exe)
-    except Exception as e:
-        msg = '资源包读取失败：%s' % e
-        try:
-            print(msg)
-        except Exception:
-            pass
-        write_apk_pack_report(msg + os.linesep)
-        return 4
-
-    if pack_arg.lower() == '--apk-pack-info':
-        lines = [f'资源包：{exe}', f'APK 数量：{len(index["files"])}']
-        for name in sorted(index['files']):
-            entry = index['files'][name]
-            lines.append(f'{name}\t{entry["size"]}')
-        text = os.linesep.join(lines) + os.linesep
-        try:
-            print(text)
-        except Exception:
-            pass
-        write_apk_pack_report(text)
-        return 0
-
-    target = pack_arg.split('=', 1)[1].strip() if '=' in pack_arg else ''
-    names = [target] if target else sorted(index['files'])
-    lines = [f'资源包：{exe}']
-    all_ok = True
-    for name in names:
-        try:
-            apk_pack.verify_apk(exe, name, index)
-            lines.append(f'[OK] {name}')
-            try:
-                print('[OK]', name)
-            except Exception:
-                pass
-        except Exception as e:
-            all_ok = False
-            lines.append(f'[FAIL] {name}: {e}')
-            try:
-                print('[FAIL]', name, e)
-            except Exception:
-                pass
-    write_apk_pack_report(os.linesep.join(lines) + os.linesep)
-    return 0 if all_ok else 1
-
-
-def _r2_cli(argv):
-    """在打包版里实测云端线路：APK 与授权名单均为 R2 优先 + OSS 兜底。
-
-    用法：DiPlay工具箱电脑版v-3.6.exe --verify-cloud-sources
-    """
-    if '--verify-cloud-sources' not in argv:
-        return None
-    lines = []
-
-    def out(msg):
-        lines.append(msg)
-        try:
-            print(msg)
-        except Exception:
-            pass
-
-    try:
-        payload = cloud_remote.fetch_remote_manifest(timeout=25)
-    except Exception as e:
-        out('FAIL 清单拉取失败：%s' % e)
-        write_cloud_report(os.linesep.join(lines) + os.linesep)
-        return 4
-
-    manifest = cloud_apk.use_r2_source(cloud_apk.normalize_manifest(payload))
-    out('清单 base_url（线上） = %s' % payload.get('base_url'))
-    out('下载主源            = %s' % manifest['base_url'])
-    out('兜底源              = %s' % manifest['alt_base_url'])
-    out('APK 数量            = %d' % len(manifest['files']))
-
-    # 授权名单也走云端：R2 主源 + OSS 兜底，同一份签名名单
-    out('授权名单主源        = %s' % cloud_remote.LICENSE_URL)
-    out('授权名单兜底        = %s' % cloud_remote.OSS_LICENSE_URL)
-
-    name = sorted(manifest['files'])[0]
-    entry = manifest['files'][name]
-    tmp_dir = tempfile.mkdtemp(prefix='diplay_verify_')
-    dest = os.path.join(tmp_dir, name)
-    try:
-        cloud_apk.download_apk(manifest, name, dest,
-                               progress=lambda a, b: None, license_key=load_license_code())
-        with open(dest, 'rb') as f:
-            digest = hashlib.sha256(f.read()).hexdigest()
-        if digest == entry['sha256']:
-            out('PASS R2 下载解密校验通过：%s' % name)
-        else:
-            out('FAIL SHA-256 不一致：%s' % name)
-    except Exception as e:
-        out('FAIL 下载失败：%s' % e)
-    finally:
-        try:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-        except Exception:
-            pass
-
-    try:
-        lic = cloud_remote.fetch_license_payload(timeout=25)
-        out('PASS 授权名单（R2 优先）验签通过（%d 条）'
-            % len(lic.get('licenses') or {}))
-    except Exception as e:
-        out('FAIL 授权名单验签失败：%s' % e)
-
-    text = os.linesep.join(lines) + os.linesep
-    write_cloud_report(text)
-    return 0 if 'FAIL' not in text else 1
-
-
-def _device_cli(argv):
-    """输出固化后的设备码（打包版无控制台，结果写 exe 同目录报告）。"""
-    if '--device-code' not in argv:
-        return None
-    code = get_device_code_display()
-    path = os.path.join(_diplay_app_dir(), 'device_code.txt')
-    text = ('设备码（固定）：%s%s'
-            '存储位置：%s%s'
-            '该码首次运行生成后固化，激活一次即可一直使用。%s'
-            % (code, os.linesep, path, os.linesep, os.linesep))
-    try:
-        print(text)
-    except Exception:
-        pass
-    _write_status('device_code_status.txt', text)
-    return 0
-
-
 def cli_mode():
     """构建/发布检查用无界面模式；返回退出码，非 CLI 模式返回 None。"""
-    device_exit = _device_cli(sys.argv[1:])
-    if device_exit is not None:
-        return device_exit
-    cloud_exit = _cloud_cli(sys.argv[1:])
-    if cloud_exit is not None:
-        return cloud_exit
-    sources_exit = _r2_cli(sys.argv[1:])
-    if sources_exit is not None:
-        return sources_exit
-    pack_exit = _pack_cli(sys.argv[1:])
-    if pack_exit is not None:
-        return pack_exit
     args = {a.lower() for a in sys.argv[1:]}
     if '--version' in args:
         kind, message, hardened = build_info()
@@ -1647,154 +1438,11 @@ class SlimScrollbar(tk.Canvas):
         self.text.yview_moveto(max(0.0, min(1.0, self._drag[1] + delta)))
 
 
-# ============================ 授权验证 ============================
-def _diplay_app_dir():
-    """授权/设备码的本机配置目录；所有入口共用同一处。"""
-    try:
-        base = os.environ.get('APPDATA') or os.path.expanduser('~')
-        folder = os.path.join(base, 'DiPlayToolbox')
-        if not os.path.isdir(folder):
-            os.makedirs(folder, exist_ok=True)
-        return folder
-    except Exception:
-        return os.path.expanduser('~')
-
-
-def get_device_fingerprint():
-    """旧入口保留：返回与云端名单一致的紧凑设备码（固定，不再每次重算）。"""
-    return get_device_code().replace('-', '')
-
-
-# ---------- 云端授权（与 DiPlayKeyGen / 车机商店同一套 Ed25519 签名名单） ----------
-# 授权名单是 diplay/apk/licenses.json，由 KeyGen 用 Ed25519 私钥签发；
-# PC 端从 R2 主源拉、失败切 OSS 兜底，与车机商店读同一份签名名单。
-# 校验流程：拉名单 → 验签 → 按设备码查条目 → 比对授权码 + 到期日。
-# 联网时以云端名单为准（支持远程吊销）；断网才用本地签名缓存复验。
 LIC_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
-
-
-def _lic_base32(data, use=7):
-    """Crockford base32（与车机商店 License.base32 逐位一致）。"""
-    out = []
-    buf = 0
-    bits = 0
-    for i in range(min(use, len(data))):
-        buf = (buf << 8) | (data[i] & 0xFF)
-        bits += 8
-        while bits >= 5:
-            out.append(LIC_ALPHABET[(buf >> (bits - 5)) & 31])
-            bits -= 5
-            buf &= (1 << bits) - 1
-    if bits > 0:
-        out.append(LIC_ALPHABET[(buf << (5 - bits)) & 31])
-    return ''.join(out)
-
-
-def _lic_group(s, step=4):
-    return '-'.join(s[i:i + step] for i in range(0, len(s), step))
-
-
-def _lic_compact(value):
-    """只留 Crockford 字母表字符，用于授权码/设备码比对。"""
-    return ''.join(ch for ch in (value or '').upper() if ch in LIC_ALPHABET)
-
-
-def _canon_device_code(value):
-    """把名单里可能的紧凑 12 位码统一成 A1B2-C3D4-E5F6 形式。"""
-    compact = _lic_compact(value)
-    if len(compact) != 12:
-        return ''
-    return '-'.join(compact[i:i + 4] for i in range(0, 12, 4))
 
 
 def _valid_device_code(value):
     return bool(_canon_device_code(value))
-
-
-def _compute_device_code():
-    """首次运行：按旧算法从本机硬件信息算一个设备码。"""
-    try:
-        mac = hex(uuid.getnode())[2:].upper()
-        try:
-            disk = subprocess.check_output(
-                'wmic diskdrive get serialnumber',
-                stderr=subprocess.STDOUT, shell=True
-            ).decode().split('\n')[1].strip()
-        except Exception:
-            disk = ''
-        info = platform.uname()
-        raw = 'diplay-lic-v1|%s|%s|%s|%s' % (
-            mac or '', disk, info.node or '', info.processor or '')
-        h = hashlib.sha256(raw.encode('utf-8')).digest()
-        return _lic_group(_lic_base32(h, 7), 4)
-    except Exception:
-        return '0000-0000-0000'
-
-
-def _recover_device_code_from_license():
-    """老用户兼容：从已缓存的签名名单 + 本机授权码反推原设备码。
-
-    这样硬件枚举变化导致旧设备码漂移时，也不会要求用户重新激活。
-    """
-    try:
-        base = _diplay_app_dir()
-        lic_path = os.path.join(base, 'license.txt')
-        cache_path = os.path.join(base, 'license_manifest.json')
-        if not (os.path.isfile(lic_path) and os.path.isfile(cache_path)):
-            return ''
-        with open(lic_path, 'r', encoding='utf-8') as f:
-            saved = _lic_compact(f.read().strip())
-        if len(saved) < 8:
-            return ''
-        with open(cache_path, 'r', encoding='utf-8') as f:
-            wrapper = json.load(f)
-        payload = cloud_remote.verify_signed_manifest(wrapper, cloud_remote.LICENSE_PUBLIC_KEY_HEX)
-        saved_digest = license_key_digest(saved)
-        for key, entry in (payload.get('licenses') or {}).items():
-            canonical = _canon_device_code(key)
-            if not (canonical and isinstance(entry, dict)):
-                continue
-            # 指纹名单优先；兼容旧明文名单。
-            d = str(entry.get('digest', '') or '').strip().lower()
-            if d:
-                if d == saved_digest:
-                    return canonical
-            elif _lic_compact(entry.get('key', '')) == saved:
-                return canonical
-    except Exception:
-        pass
-    return ''
-
-
-def get_device_code():
-    """PC 工具箱设备码（名单 key）：**首次生成后固化，之后每次打开相同**。
-
-    车机取 ANDROID_ID + 型号 + 厂商 + 品牌；PC 首次运行时用 MAC + 磁盘序列号 +
-    主机名 + CPU 算出同格式的 12 位码（SHA-256 → Crockford base32 → 4位分组），
-    随即写入 %APPDATA%\\DiPlayToolbox\\device_code.txt。后续只读该文件，
-    不再受 WMIC 顺序、网卡、CPU 字符串变化影响——激活一次即可一直用。
-    """
-    path = os.path.join(_diplay_app_dir(), 'device_code.txt')
-    try:
-        if os.path.isfile(path):
-            with open(path, 'r', encoding='utf-8') as f:
-                cached = _canon_device_code(f.read())
-            if cached:
-                return cached
-    except Exception:
-        pass
-    code = _recover_device_code_from_license() or _compute_device_code()
-    try:
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(code)
-    except Exception:
-        pass
-    return code
-
-
-def get_device_code_display():
-    """对外展示/复制的设备码：纯码后面固定加 -PC（车机是 -CAR）。"""
-    return get_device_code() + '-PC'
 
 
 def lic_strip_suffix(s):
@@ -1819,583 +1467,6 @@ def lic_normalize(s):
     return ''.join(out)
 
 
-def _license_dir():
-    return _diplay_app_dir()
-
-
-def _license_store_path():
-    return os.path.join(_license_dir(), 'license.txt')
-
-
-def _license_cache_path():
-    """缓存的签名名单（断网复验用）。"""
-    return os.path.join(_license_dir(), 'license_manifest.json')
-
-
-def save_license_code(code):
-    try:
-        with open(_license_store_path(), 'w', encoding='utf-8') as f:
-            f.write(code.strip())
-        return True
-    except Exception:
-        return False
-
-
-def load_license_code():
-    try:
-        path = _license_store_path()
-        if os.path.isfile(path):
-            with open(path, 'r', encoding='utf-8') as f:
-                return f.read().strip()
-    except Exception:
-        pass
-    return ''
-
-
-def save_license_cache(wrapper):
-    try:
-        with open(_license_cache_path(), 'w', encoding='utf-8') as f:
-            json.dump(wrapper, f, ensure_ascii=False)
-        return True
-    except Exception:
-        return False
-
-
-def load_license_cache():
-    try:
-        path = _license_cache_path()
-        if os.path.isfile(path):
-            with open(path, 'r', encoding='utf-8') as f:
-                return json.load(f)
-    except Exception:
-        pass
-    return None
-
-
-def grant_from_manifest(payload, device_id):
-    """验证签名名单并按设备码取出授权条目。返回 (grant, err)。
-
-    grant 结构与车机端一致：{'key':..., 'expire':..., 'note':...}。
-    """
-    if not isinstance(payload, dict):
-        return None, '授权名单格式错误'
-    licenses = payload.get('licenses') or {}
-    key = lic_normalize(lic_strip_suffix(device_id))
-    entry = licenses.get(key)
-    if not isinstance(entry, dict):
-        return None, '设备码不在授权名单中'
-    return entry, ''
-
-
-def license_key_digest(code):
-    """授权码指纹：SHA-256 前 8 字节 hex（与发码工具/商店名单一致）"""
-    return hashlib.sha256(lic_normalize(code).encode('utf-8')).hexdigest()[:16]
-
-
-def license_grant_valid(grant, code):
-    """授权码是否匹配且未过期。返回 (ok, msg)。"""
-    if not isinstance(grant, dict):
-        return False, '设备码不在授权名单中，请联系卖家开通'
-    got = lic_normalize(code)
-    # 安全加固：优先比对指纹（名单不再存明文授权码）；兼容旧明文名单。
-    digest = str(grant.get('digest', '') or '').strip().lower()
-    if digest:
-        if len(got) < 8 or license_key_digest(got) != digest:
-            return False, '授权码不正确，请核对后重试'
-    else:
-        want = lic_normalize(grant.get('key', ''))
-        if len(want) < 8 or want != got:
-            return False, '授权码不正确，请核对后重试'
-    expire = str(grant.get('expire', '') or '').strip()
-    if expire:
-        try:
-            end = datetime.strptime(expire, '%Y-%m-%d').date()
-            # 到期日当天仍可用，次日零点算过期（与车机端一致）
-            if date.today() > end + timedelta(days=1):
-                return False, '授权已过期（%s），请续期' % expire
-        except Exception:
-            return False, '授权到期日格式错误'
-    return True, ''
-
-
-def check_license_cloud_ex(code, device_id, online=True):
-    """用云端签名名单校验。返回 (ok, msg, payload, source)。
-
-    source: 'cloud'=本次联网拉到的云端名单；'cache'=断网时的本地签名缓存；
-            ''=没有可用名单。
-
-    online=True 时以 R2（失败切 OSS）最新名单为准：云端可达时即使本地缓存
-    显示已授权，只要名单里移除了设备码就立刻判为失效——这就是远程吊销。
-    只有两个云端源都不可达时才退回缓存，且明确标出 source='cache'。
-    """
-    if not code:
-        return False, '请输入授权码', None, ''
-    payload = None
-    source = ''
-    last_err = ''
-    if online:
-        try:
-            payload, wrapper = cloud_remote.fetch_license_payload_ex()
-            source = 'cloud'
-            # 缓存完整签名 wrapper，断网复验时仍走同一套 Ed25519 验签
-            save_license_cache(wrapper)
-        except Exception as e:
-            last_err = str(e)
-    if payload is None:
-        cached = load_license_cache()
-        if cached:
-            try:
-                payload = cloud_remote.verify_signed_manifest(cached, cloud_remote.LICENSE_PUBLIC_KEY_HEX)
-                source = 'cache'
-            except Exception as e:
-                last_err = '本地授权名单校验失败：%s' % e
-    if payload is None:
-        return False, '云端授权名单读取失败：%s' % (last_err or '无可用名单'), None, ''
-    grant, err = grant_from_manifest(payload, device_id)
-    if err:
-        return False, err, payload, source
-    ok, msg = license_grant_valid(grant, code)
-    return ok, msg, payload, source
-
-
-def check_license_cloud(code, device_id, online=True):
-    """兼容旧调用：返回 (ok, msg, payload)。"""
-    ok, msg, payload, _source = check_license_cloud_ex(
-        code, device_id, online=online)
-    return ok, msg, payload
-
-
-def has_valid_license(online=False):
-    """本机是否已有可用授权；默认读缓存快速判断，联网复验用 online=True。"""
-    code = load_license_code()
-    if not code:
-        return False
-    try:
-        ok, _, _, _source = check_license_cloud_ex(
-            code, get_device_code(), online=online)
-        return ok
-    except Exception:
-        return False
-
-
-class LicenseWindow:
-    """授权验证窗口"""
-    def __init__(self, master):
-        self.master = master
-        init_scale(master)
-        self.base_dir = get_base_dir()
-        self.W, self.H = S(520), S(470)
-
-        self.master.title("DiPlay 工具箱 · 设备授权")
-        self.master.resizable(False, False)
-        self.master.configure(bg=THEME['bg_bottom'])
-        center_window(self.master, self.W, self.H)
-        set_window_icon(self.master, self.base_dir)
-
-        self.device_id = get_device_fingerprint()
-        self.placeholder = "粘贴授权许可证…"
-        self._placeholder_active = False
-        self._build()
-        self.master.bind('<Return>', lambda e: self.validate_license())
-
-    # ---------- 绘制 ----------
-    def _build(self):
-        self.canvas = tk.Canvas(self.master, width=self.W, height=self.H,
-                                highlightthickness=0, bd=0, bg=THEME['bg_bottom'])
-        self.canvas.pack(fill='both', expand=True)
-        self.ui = CanvasUI(self.canvas)
-
-        bg = make_background(self.W, self.H)
-        self.canvas.create_image(0, 0, anchor='nw', image=self.ui.photo(bg))
-
-        paste_card(self.canvas, self.ui, 18, 18, 484, 434, 20)
-
-        # Logo + 标题
-        self.canvas.create_image(S(59), S(49), anchor='center',
-                                 image=self.ui.photo(glow_image(S(84), '#8FB6EA', 32)))
-        draw_app_logo(self.canvas, self.ui, self.base_dir, 36, 26, 46, 14)
-        draw_text(self.canvas, 94, 30, 'DiPlay 工具箱', 16.5, THEME['text'], bold=True)
-        draw_text(self.canvas, 94, 58, '设备授权验证 · License Activation', 8.3, THEME['muted'])
-
-        # 安全标签
-        paste_round(self.canvas, self.ui, 392, 34, 92, 26, 13,
-                    fill='#EDF5FF', border='#D4E5FA')
-        put_icon(self.canvas, self.ui, 406, 47, 11, 'shield', THEME['accent'])
-        draw_text(self.canvas, 418, 47, '安全验证', 7.8, THEME['accent'], anchor='w')
-
-        self.canvas.create_line(S(36), S(92), S(484), S(92), fill=THEME['line'])
-
-        # 设备码
-        put_icon(self.canvas, self.ui, 42, 109, 12, 'shield', THEME['accent'])
-        draw_text(self.canvas, 54, 109, '设备唯一标识码', 8.8, THEME['muted'], anchor='w')
-        draw_text(self.canvas, 484, 109, '一机一码', 7.8, THEME['dim'], anchor='e')
-
-        paste_round(self.canvas, self.ui, 36, 128, 448, 38, 10,
-                    fill=THEME['inner'], border='#DCE7F5')
-        self.device_entry = tk.Entry(
-            self.canvas, font=F(10, family='Consolas'), bg=THEME['inner'],
-            fg=THEME['accent'], readonlybackground=THEME['inner'], relief='flat', bd=0,
-            highlightthickness=0, takefocus=0, justify='left')
-        self.canvas.create_window(S(52), S(135), anchor='nw', width=S(330), height=S(24),
-                                  window=self.device_entry)
-        self.device_entry.configure(state='normal')
-        self.device_entry.insert(0, self.device_id)
-        self.device_entry.configure(state='readonly')
-
-        self.copy_btn = UIButton(self.ui, S(406), S(133), S(64), S(28), '复制',
-                                 command=self._copy_device_id, style='soft',
-                                 icon='copy', icon_size=11, font_pt=8.3, radius=S(8))
-
-        # 授权码
-        put_icon(self.canvas, self.ui, 42, 190, 12, 'key', THEME['accent'])
-        draw_text(self.canvas, 54, 190, '授权许可证', 8.8, THEME['muted'], anchor='w')
-        draw_text(self.canvas, 484, 190, '与设备绑定 · 不可转让', 7.8, THEME['dim'], anchor='e')
-
-        self._field_normal = self.ui.photo(rounded_image(S(448), S(42), S(10),
-                                                         fill=THEME['inner'], border='#DCE7F5'))
-        self._field_focus = self.ui.photo(rounded_image(S(448), S(42), S(10),
-                                                        fill='#F2F8FF', border=THEME['accent']))
-        self._field_item = self.canvas.create_image(S(36), S(204), anchor='nw', image=self._field_normal)
-
-        self.license_entry = tk.Entry(
-            self.canvas, font=F(10, family='Consolas'), bg=THEME['inner'],
-            fg=THEME['muted'], insertbackground=THEME['accent'], relief='flat', bd=0,
-            highlightthickness=0, selectbackground='#CFE3FF', selectforeground='#173A60')
-        self.canvas.create_window(S(52), S(214), anchor='nw', width=S(414), height=S(24),
-                                  window=self.license_entry)
-        self.license_entry.bind('<FocusIn>', self._on_license_focus_in)
-        self.license_entry.bind('<FocusOut>', self._on_license_focus_out)
-        self.license_entry.bind('<KeyPress>', lambda e: self._set_error(''))
-
-        self.error_item = draw_text(self.canvas, 36, 254, '', 8.3, THEME['danger'])
-
-        self.validate_btn = UIButton(self.ui, S(36), S(276), S(448), S(46), '验证并进入',
-                                     command=self.validate_license, style='primary',
-                                     icon='arrow_right', icon_size=14, font_pt=10,
-                                     bold=True, radius=S(12))
-
-        self.canvas.create_line(S(36), S(344), S(484), S(344), fill=THEME['line'])
-
-        # 获取地址
-        f_small = self.ui.font(8.8)
-        label = '获取授权：'
-        draw_text(self.canvas, 36, 362, label, 8.8, THEME['muted'])
-        lx = 36 + f_small.measure(label) / max(1, _SCALE)
-        link = self.canvas.create_text(S(lx), S(362), anchor='nw', text='',
-                                       fill=THEME['accent'], font=F(8.8))
-        bbox = self.canvas.bbox(link)
-        underline = self.canvas.create_line(bbox[0], bbox[3] + S(1), bbox[2], bbox[3] + S(1),
-                                            fill='#AFC9EA')
-        for item in (link, underline):
-            self.canvas.tag_bind(item, '<Button-1>',
-                                 lambda e: None)
-            self.canvas.tag_bind(item, '<Enter>', lambda e: self.canvas.configure(cursor='hand2'))
-            self.canvas.tag_bind(item, '<Leave>', lambda e: self.canvas.configure(cursor=''))
-
-        draw_text(self.canvas, 36, 392, '本工具箱完全免费 · 若付费购买，请立即申请退款',
-                  8.2, THEME['warn'])
-        draw_text(self.canvas, 260, 432, 'DiPlay Toolbox v4.1 · 抖音 智能化小安',
-                  7.8, THEME['dim'], anchor='center')
-
-        self.license_entry.focus_set()
-
-    # ---------- 交互 ----------
-    def _on_license_focus_in(self, event=None):
-        self.canvas.itemconfigure(self._field_item, image=self._field_focus)
-        self._set_error('')
-        if self._placeholder_active:
-            self.license_entry.delete(0, 'end')
-            self.license_entry.configure(fg=THEME['text'])
-            self._placeholder_active = False
-
-    def _on_license_focus_out(self, event=None):
-        self.canvas.itemconfigure(self._field_item, image=self._field_normal)
-        if not self.license_entry.get().strip():
-            self._placeholder_active = True
-            self.license_entry.configure(fg=THEME['dim'])
-            self.license_entry.insert(0, self.placeholder)
-
-    def _copy_device_id(self):
-        self.master.clipboard_clear()
-        self.master.clipboard_append(self.device_id)
-        self.copy_btn.set_text('已复制')
-        self.master.after(1400, lambda: self.copy_btn.set_text('复制'))
-
-    def _set_error(self, message):
-        self.canvas.itemconfigure(self.error_item, text=message)
-
-    # 在LicenseWindow类中添加调试方法
-    def debug_validation(self):
-        """验证逻辑调试工具"""
-        test_code = "2025-02-17T11:46:00#F58994D7"
-        print("调试验证结果:", self.check_license(test_code, self.device_id))
-        print("当前设备ID:", self.device_id)
-
-    def validate_license(self):
-        """执行验证逻辑"""
-        code = self.license_entry.get().strip()
-        if self._placeholder_active or not code:
-            self._set_error('请输入授权许可证后再验证')
-            return
-        if self.check_license(code, self.device_id):
-            self.master.destroy()
-            self.start_main_app()
-        else:
-            self._set_error('授权码无效或已过期，请核对后重试')
-
-    @staticmethod
-    def check_license(code: str, device_id: str) -> bool:
-        try:
-            time_str, signature = code.split('#', 1)
-            try:
-                expire_time = datetime.fromisoformat(time_str)
-            except ValueError:
-                return False
-            if datetime.utcnow() > expire_time:
-                print("授权已过期")
-                return False
-            raw_data = f"{time_str}|{device_id}"
-            hmac_obj = hmac.new(
-                key=b"!~#$XiaoAn@2025%$#@!~666",
-                msg=raw_data.encode('utf-8'),
-                digestmod=hashlib.sha256
-            )
-            expected_sign = hmac_obj.hexdigest()[:8].upper()
-            return signature == expected_sign
-        except (ValueError, IndexError) as e:
-            print(f"授权码格式错误: {str(e)}")
-            return False
-        except Exception as e:
-            print(f"验证异常: {str(e)}")
-            return False
-
-    def start_main_app(self):
-        root = tk.Tk()
-        ADBToolBox(root)
-        root.mainloop()
-
-
-class ActivationDialog(tk.Toplevel):
-    """功能级授权激活弹层。
-
-    云端商店需要授权激活后才能下载安装（页面本身可以查看）；校验方案与车机商店、
-    DiPlayKeyGen 完全一致：云端 Ed25519 签名名单 → 按设备码查条目 →
-    比对授权码 + 到期日。激活后缓存整份签名名单，断网也能复验。
-    """
-
-    def __init__(self, master, on_success=None, on_close=None, feature='该功能'):
-        super().__init__(master)
-        self.master = master
-        self.on_success = on_success
-        self.on_close = on_close
-        self.feature = feature
-        init_scale(self)
-        self.base_dir = get_base_dir()
-        # 用户要求精简：去掉副标题、徽标与各处小字说明，窗口相应缩小
-        self.W, self.H = S(468), S(408)
-
-        self.title('DiPlay 工具箱 · 功能激活')
-        self.resizable(False, False)
-        self.configure(bg=THEME['bg_bottom'])
-        center_window(self, self.W, self.H)
-        set_window_icon(self, self.base_dir)
-        try:
-            self.transient(master)
-        except Exception:
-            pass
-
-        self.device_id = get_device_code()
-        self.device_display = get_device_code_display()
-        self.placeholder = '粘贴授权码…'
-        self._placeholder_active = False
-        self._build()
-        self.bind('<Return>', lambda e: self.validate_license())
-        self.protocol('WM_DELETE_WINDOW', self.close)
-
-    # ---------- 绘制 ----------
-    def _build(self):
-        self.canvas = tk.Canvas(self, width=self.W, height=self.H,
-                                highlightthickness=0, bd=0, bg=THEME['bg_bottom'])
-        self.canvas.pack(fill='both', expand=True)
-        self.ui = CanvasUI(self.canvas)
-
-        bg = make_background(self.W, self.H)
-        self.canvas.create_image(0, 0, anchor='nw', image=self.ui.photo(bg))
-        # 卡片四周留 16，宽 436、高 376 → 右边 452、底边 392，都在 468×408 内
-        paste_card(self.canvas, self.ui, 16, 16, 436, 376, 20)
-
-        # ===== 头部：Logo + 标题 =====
-        self.canvas.create_image(S(54), S(48), anchor='center',
-                                 image=self.ui.photo(glow_image(S(76), '#8FB6EA', 32)))
-        draw_app_logo(self.canvas, self.ui, self.base_dir, 32, 26, 44, 13)
-        draw_text(self.canvas, 90, 36, 'DiPlay 工具箱', 15.5, THEME['text'], bold=True)
-
-        self.canvas.create_line(S(36), S(84), S(432), S(84), fill=THEME['line'])
-
-        # ===== 提示：哪个功能需要授权 =====
-        draw_text(self.canvas, 36, 102, '「%s」需要授权激活后使用' % self.feature,
-                  9.6, THEME['text'], bold=True, anchor='w')
-
-        # ===== 设备码（发给卖家生成授权码）=====
-        put_icon(self.canvas, self.ui, 42, 132, 12, 'shield', THEME['accent'])
-        draw_text(self.canvas, 54, 132, '本机设备码', 8.8, THEME['muted'], anchor='w')
-
-        paste_round(self.canvas, self.ui, 36, 148, 396, 40, 10,
-                    fill=THEME['inner'], border='#DCE7F5')
-        self.device_entry = tk.Entry(
-            self.canvas, font=F(10.5, family='Consolas'), bg=THEME['inner'],
-            fg=THEME['accent'], readonlybackground=THEME['inner'], relief='flat',
-            bd=0, highlightthickness=0, takefocus=0, justify='left')
-        self.canvas.create_window(S(52), S(156), anchor='nw', width=S(282),
-                                  height=S(25), window=self.device_entry)
-        self.device_entry.configure(state='normal')
-        self.device_entry.insert(0, self.device_display)
-        self.device_entry.configure(state='readonly')
-
-        self.copy_btn = UIButton(self.ui, S(344), S(153), S(80), S(30), '复制',
-                                 command=self._copy_device_id, style='soft',
-                                 icon='copy', icon_size=11, font_pt=8.4, radius=S(8))
-
-        # ===== 授权码输入 =====
-        put_icon(self.canvas, self.ui, 42, 204, 12, 'key', THEME['accent'])
-        draw_text(self.canvas, 54, 204, '授权码', 8.8, THEME['muted'], anchor='w')
-
-        self._field_normal = self.ui.photo(rounded_image(S(396), S(44), S(10),
-                                                         fill=THEME['inner'],
-                                                         border='#DCE7F5'))
-        self._field_focus = self.ui.photo(rounded_image(S(396), S(44), S(10),
-                                                        fill='#F2F8FF',
-                                                        border=THEME['accent']))
-        self._field_item = self.canvas.create_image(S(36), S(220), anchor='nw',
-                                                   image=self._field_normal)
-
-        self.license_entry = tk.Entry(
-            self.canvas, font=F(10.5, family='Consolas'), bg=THEME['inner'],
-            fg=THEME['muted'], insertbackground=THEME['accent'], relief='flat',
-            bd=0, highlightthickness=0, selectbackground='#CFE3FF',
-            selectforeground='#173A60')
-        self.canvas.create_window(S(52), S(230), anchor='nw', width=S(364),
-                                  height=S(25), window=self.license_entry)
-        self.license_entry.bind('<FocusIn>', self._on_license_focus_in)
-        self.license_entry.bind('<FocusOut>', self._on_license_focus_out)
-        self.license_entry.bind('<KeyPress>', lambda e: self._set_error(''))
-
-        self.error_item = draw_text(self.canvas, 36, 274, '', 8.5, THEME['danger'])
-
-        # ===== 按钮 =====
-        self.validate_btn = UIButton(self.ui, S(36), S(292), S(264), S(44),
-                                     '验证并激活',
-                                     command=self.validate_license, style='primary',
-                                     icon='arrow_right', icon_size=14, font_pt=10,
-                                     bold=True, radius=S(12))
-        self.cancel_btn = UIButton(self.ui, S(310), S(292), S(122), S(44),
-                                   '暂不激活', command=self.close, style='secondary',
-                                   font_pt=10, radius=S(12))
-
-        # ===== 底部：获取授权链接 =====
-        self.canvas.create_line(S(36), S(350), S(432), S(350), fill=THEME['line'])
-        f_small = self.ui.font(8.8)
-        label = '获取授权：'
-        draw_text(self.canvas, 36, 359, label, 8.8, THEME['muted'])
-        lx = 36 + f_small.measure(label) / max(1, _SCALE)
-        link = self.canvas.create_text(S(lx), S(359), anchor='nw', text='',
-                                       fill=THEME['accent'], font=F(8.8))
-        bbox = self.canvas.bbox(link)
-        self.canvas.create_line(bbox[0], bbox[3] + S(1), bbox[2], bbox[3] + S(1),
-                                fill='#AFC9EA')
-        for item in (link,):
-            self.canvas.tag_bind(item, '<Button-1>',
-                                 lambda e: None)
-            self.canvas.tag_bind(item, '<Enter>',
-                                 lambda e: self.canvas.configure(cursor='hand2'))
-            self.canvas.tag_bind(item, '<Leave>',
-                                 lambda e: self.canvas.configure(cursor=''))
-
-        self.license_entry.focus_set()
-
-    # ---------- 交互 ----------
-    def _on_license_focus_in(self, event=None):
-        self.canvas.itemconfigure(self._field_item, image=self._field_focus)
-        self._set_error('')
-        if self._placeholder_active:
-            self.license_entry.delete(0, 'end')
-            self.license_entry.configure(fg=THEME['text'])
-            self._placeholder_active = False
-
-    def _on_license_focus_out(self, event=None):
-        self.canvas.itemconfigure(self._field_item, image=self._field_normal)
-        if not self.license_entry.get().strip():
-            self._placeholder_active = True
-            self.license_entry.configure(fg=THEME['dim'])
-            self.license_entry.insert(0, self.placeholder)
-
-    def _copy_device_id(self):
-        try:
-            self.clipboard_clear()
-            self.clipboard_append(getattr(self, 'device_display', self.device_id))
-        except Exception:
-            pass
-        self.copy_btn.set_text('已复制')
-        self.after(1400, lambda: self.copy_btn.set_text('复制'))
-
-    def _set_error(self, message):
-        self.canvas.itemconfigure(self.error_item, text=message)
-
-    def validate_license(self):
-        code = self.license_entry.get().strip()
-        if self._placeholder_active or not code:
-            self._set_error('请输入授权码后再验证')
-            return
-        self._set_error('正在连接云端校验授权…')
-        self.validate_btn.set_enabled(False)
-        self.cancel_btn.set_enabled(False)
-
-        def worker():
-            ok, msg, _ = check_license_cloud(code, self.device_id, online=True)
-            try:
-                self.after(0, lambda: self._validate_done(ok, msg, code))
-            except Exception:
-                pass
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _validate_done(self, ok, msg, code):
-        try:
-            self.validate_btn.set_enabled(True)
-            self.cancel_btn.set_enabled(True)
-        except Exception:
-            pass
-        if ok:
-            save_license_code(code)
-            self.close()
-            if self.on_success:
-                try:
-                    self.on_success(code)
-                except Exception:
-                    pass
-        else:
-            self._set_error(msg)
-
-    def close(self):
-        try:
-            self.grab_release()
-        except Exception:
-            pass
-        # 关窗必须清掉主程序里的引用，否则下次点安装时
-        # _request_activation 会 lift 这个已销毁的窗口后直接 return，
-        # 表现为「授权弹窗关掉后再点就不弹了」。
-        try:
-            if self.on_close:
-                self.on_close()
-        except Exception:
-            pass
-        try:
-            self.destroy()
-        except Exception:
-            pass
-
-
-# ============================ 主工具箱 ============================
 class ADBToolBox:
     # 内容区（指南 / 日志 / 直装 / 签名 / 云端 / 商店 / 终端）统一版面宽度
     GUIDE_W = 544
@@ -2431,25 +1502,14 @@ class ADBToolBox:
         self._support = None
         self._queue = queue.Queue()
         self._feature_rows = []
-        # 直装 / 云端商店状态
+        # 直装状态
         self._local_apk = ''
         self._local_pkg = ''
         self._local_ver = ''
-        self._cloud_items = []
-        self._cloud_payload = None
-        self._cloud_selected = None
-        self._cloud_categories = ['全部']
         # 签名状态
         self._sign_apk = ''
         self._sign_pkg = ''
         self._signed_apk = ''
-        # 授权状态：云端商店 / DiPlay 商店 需要激活才能用
-        self._licensed = has_valid_license()
-        self._license_source = 'cache' if self._licensed else ''
-        self._license_refresh_job = None
-        self._activation = None
-        self._pending_tab = None
-        self._pending_action = ''
         # 刚装好的应用（各页面的「启动应用」按钮用）
         self._last_launch_pkg = ''
         self._last_launch_name = ''
@@ -2470,8 +1530,7 @@ class ADBToolBox:
         self.refresh_devices(silent=True)
 
     def _on_close(self):
-        for job in (getattr(self, '_poll_job', None), getattr(self, '_flash_job', None),
-                    getattr(self, '_license_refresh_job', None)):
+        for job in (getattr(self, '_poll_job', None), getattr(self, '_flash_job', None)):
             if job:
                 try:
                     self.master.after_cancel(job)
@@ -2550,41 +1609,15 @@ class ADBToolBox:
             ('wt-OpenHC.apk',), ('fy-OpenHC.apk',),
             ('cs75p-OpenHC.apk',),
         ]
-        packed_exe = apk_pack.find_pack_exe()
-        packed_names = set()
-        if packed_exe:
-            try:
-                packed_names = set(apk_pack.read_index(packed_exe)['files'])
-            except Exception as e:
-                messagebox.showerror("错误", f"内置安装包损坏：{e}")
-                sys.exit(1)
-        self._packed_names = packed_names
-
-        cloud_error = ''
-        self._cloud_source = 'embedded'
-        self._cloud_remote_error = ''
-        try:
-            self._cloud_manifest = cloud_apk.load_manifest(self.base_dir)
-        except Exception as e:
-            self._cloud_manifest = None
-            cloud_error = str(e)
-        if self._cloud_manifest:
-            # 本地清单同样切到 R2 下载源（清单本身仍取自 OSS，车机商店不受影响）
-            self._cloud_manifest = cloud_apk.use_r2_source(self._cloud_manifest)
-        else:
-            self._cloud_source = ''
-        cloud_names = cloud_apk.manifest_names(self._cloud_manifest)
+        self._packed_names = set()
 
         missing = []
         for group in required_groups:
             on_disk = any(find_local_apk(self.base_dir, f)
                           for f in group)
-            in_pack = any(f in packed_names for f in group)
-            in_cloud = any(f in cloud_names for f in group)
-            if not on_disk and not in_pack and not in_cloud:
+            if not on_disk:
                 missing.append(' 或 '.join(group))
         self._missing_apk_groups = missing
-        self._cloud_manifest_error = cloud_error
 
         # adb.exe 是安装/启动功能的硬性依赖；图标与两个 USB DLL 缺失不阻断启动。
         if not find_local_apk(self.base_dir, 'adb.exe'):
@@ -2615,9 +1648,6 @@ class ADBToolBox:
         self._draw_device_card()
         self._draw_space_card()
         self._draw_feature_card()
-        # 授权标识（云端商店 / DiPlay 商店 需要激活）
-        self._sync_license_ui()
-        # 启动后异步拉一次最新云端名单：云端可达即以此为准（支持远程吊销）
 
     def _draw_header(self):
         c, ui = self.canvas, self.ui
@@ -3017,386 +2047,8 @@ class ADBToolBox:
         self._on_sign_source_changed()
         return frame
 
-    def _make_license_bar(self, parent, feature):
-        """授权状态条：云端商店的授权状态**常驻可见**，不再随授权隐藏。
-
-        未激活：米黄底 + 橙点 +「可查看，安装需授权激活」+「去激活」按钮；
-        已激活：浅绿底 + 绿点 +「已授权，可直接下载安装」。
-        """
-        bar = tk.Frame(parent, bg='#FFF8EC', highlightthickness=0, bd=0)
-        self._license_bar_feature = feature
-        dot = tk.Canvas(bar, width=S(12), height=S(12), bg='#FFF8EC',
-                        highlightthickness=0, bd=0)
-        dot.pack(side='left', padx=(S(10), 0), pady=S(8))
-        dot.create_oval(S(2), S(2), S(10), S(10), fill='#F0A93A', outline='')
-        self._license_bar_dot = dot
-        self._license_bar_label = tk.Label(
-            bar, text='', bg='#FFF8EC', fg='#8A5A0B', font=F(8.4, True),
-            anchor='w')
-        self._license_bar_label.pack(side='left', padx=(S(7), 0))
-        self._license_bar_btn = self._mk_btn(
-            bar, '去激活', lambda: self._request_activation('cloud'),
-            primary=True, font_pt=8.2)
-        self._license_bar_btn.pack(side='right', padx=(S(8), S(8)))
-        return bar
-
-    def _update_cloud_license_bar(self):
-        """刷新云端商店页的授权状态条（未激活 / 已激活两套配色）。"""
-        bar = getattr(self, 'cloud_license_bar', None)
-        if bar is None:
-            return
-        feature = getattr(self, '_license_bar_feature', '云端商店')
-        dot = getattr(self, '_license_bar_dot', None)
-        label = getattr(self, '_license_bar_label', None)
-        btn = getattr(self, '_license_bar_btn', None)
-        if self._licensed:
-            bg, fg, dot_color = '#EDF8F1', '#1E7A45', '#35A46B'
-            if getattr(self, '_license_source', '') == 'cache':
-                text = '「%s」已授权（离线缓存，联网后复验）' % feature
-            else:
-                text = '「%s」已授权，可直接下载安装' % feature
-        else:
-            bg, fg, dot_color = '#FFF8EC', '#8A5A0B', '#F0A93A'
-            text = '「%s」可查看，安装需授权激活' % feature
-        for w in (bar, dot, label):
-            try:
-                w.configure(bg=bg)
-            except Exception:
-                pass
-        try:
-            label.configure(text=text, fg=fg)
-        except Exception:
-            pass
-        try:
-            dot.delete('all')
-            dot.create_oval(S(2), S(2), S(10), S(10), fill=dot_color, outline='')
-        except Exception:
-            pass
-        try:
-            if self._licensed:
-                btn.pack_forget()
-            else:
-                btn.pack(side='right', padx=(S(8), S(8)))
-        except Exception:
-            pass
-
-    def _make_cloud_frame(self):
-        """云端商店页：拉取签名清单 → 按分类浏览 → 下载安装。
-
-        清单不用一行文字的 Listbox（太抽象），改成自绘卡片列表：
-        每张卡片有名称、分类标签、版本、大小和一行说明。
-        """
-        inner = THEME['inner']
-        frame = tk.Frame(self.canvas, bg=inner, bd=0, highlightthickness=0)
-        pad = tk.Frame(frame, bg=inner)
-        pad.pack(fill='both', expand=True, padx=S(14), pady=S(12))
-
-        head = tk.Frame(pad, bg=inner)
-        head.pack(fill='x')
-        tk.Label(head, text='云端商店', bg=inner, fg=THEME['text'],
-                 font=F(10.0, True)).pack(side='left')
-        self._mk_btn(head, '刷新清单', self.refresh_cloud_list).pack(side='right')
-
-        tk.Label(pad, text='在线拉取应用清单，按分类浏览后下载安装（需要联网；先在右侧选车型平台）。',
-                 bg=inner, fg=THEME['dim'], font=F(8.2), anchor='w').pack(
-                     fill='x', pady=(S(4), 0))
-
-        # 授权状态条（常驻显示：未激活橙底 + 去激活 / 已激活绿底）
-        self.cloud_license_bar = self._make_license_bar(pad, '云端商店')
-        self.cloud_license_bar.pack(fill='x', pady=(S(8), 0))
-        self._update_cloud_license_bar()
-
-        self.cloud_status = tk.Label(
-            pad, text='需要联网：清单与安装包都来自云端', bg=inner,
-            fg=THEME['muted'], font=F(8.5), anchor='w')
-        self.cloud_status.pack(fill='x', pady=(S(8), S(6)))
-
-        # 分类筛选
-        self.cloud_filter_row = tk.Frame(pad, bg=inner)
-        self.cloud_filter_row.pack(fill='x', pady=(0, S(6)))
-        self.cloud_filter_var = tk.StringVar(value='全部')
-        self._cloud_filter = None
-
-        # 卡片列表容器（Canvas 自绘，可滚动）
-        list_wrap = tk.Frame(pad, bg=inner)
-        list_wrap.pack(fill='both', expand=True)
-        self.cloud_canvas = tk.Canvas(
-            list_wrap, bg='#F7FAFE', relief='flat', bd=0,
-            highlightthickness=1, highlightbackground='#DCE7F5')
-        self.cloud_scroll = CanvasScrollbar(list_wrap, self.cloud_canvas, inner,
-                                            width=S(6))
-        self.cloud_scroll.pack(side='right', fill='y', padx=(0, S(4)))
-        self.cloud_canvas.pack(side='left', fill='both', expand=True)
-        self.cloud_canvas.bind('<Configure>', self._on_cloud_resize)
-        # 滚轮滚动
-        self.cloud_canvas.bind('<MouseWheel>', self._on_cloud_wheel)
-
-        row = tk.Frame(pad, bg=inner)
-        row.pack(fill='x', pady=(S(8), 0))
-        self._mk_btn(row, '下载并安装选中应用', self.install_cloud_app,
-                     primary=True).pack(side='left')
-        self._mk_btn(row, '安装 DiPlay 商店', self.install_cloud_store).pack(
-            side='left', padx=(S(8), 0))
-        self._mk_launch_btn(row).pack(side='left', padx=(S(8), 0))
-        return frame
-
-    # ---------- 云端商店卡片列表 ----------
     CLOUD_CARD_H = 52
     CLOUD_CARD_GAP = 6
-
-    def _on_cloud_resize(self, event=None):
-        self._render_cloud_cards()
-
-    def _on_cloud_wheel(self, event):
-        try:
-            self.cloud_canvas.yview_scroll(-1 * (event.delta // 120), 'units')
-            self._sync_cloud_scroll()
-        except Exception:
-            pass
-        return 'break'
-
-    def _cloud_visible_items(self):
-        items = getattr(self, '_cloud_items', None) or []
-        cat = self.cloud_filter_var.get() if hasattr(self, 'cloud_filter_var') else '全部'
-        if not cat or cat == '全部':
-            return items
-        return [it for it in items if (it.get('category') or '其它') == cat]
-
-    def _render_cloud_cards(self):
-        """把云端清单渲染成自绘卡片列表。"""
-        cv = getattr(self, 'cloud_canvas', None)
-        if cv is None:
-            return
-        cv.delete('all')
-        items = self._cloud_visible_items()
-        if not items:
-            msg = '还没有清单' if not getattr(self, '_cloud_items', None) \
-                else '该分类下暂无应用'
-            cv.create_text(cv.winfo_width() / 2, 40, text=msg,
-                           fill=THEME['dim'], font=F(9.0))
-            return
-
-        width = max(200, cv.winfo_width() - 4)
-        h = self.CLOUD_CARD_H
-        gap = self.CLOUD_CARD_GAP
-        total = len(items) * (h + gap)
-
-        self._cloud_card_hits = []
-        for i, item in enumerate(items):
-            y = i * (h + gap)
-            sel = (getattr(self, '_cloud_selected', None) == i)
-            fill = '#EAF3FF' if sel else '#FFFFFF'
-            border = '#9CC4F5' if sel else '#E3EBF5'
-            img = rounded_image(width, h, S(10), fill=fill, border=border)
-            cv.create_image(0, y, anchor='nw', image=self._cloud_ui_photo(img))
-
-            # 分类标签
-            cat = item.get('category') or '其它'
-            tag_w = S(7) + len(cat) * S(8)
-            tag = rounded_image(tag_w, S(15), S(7), fill='#E7F0FE')
-            cv.create_image(S(12), y + S(9), anchor='nw', image=self._cloud_ui_photo(tag))
-            cv.create_text(S(12) + tag_w / 2, y + S(16), text=cat,
-                           fill='#2F6FED', font=F(7.4, True))
-
-            # 名称
-            cv.create_text(S(12) + tag_w + S(8), y + S(16), anchor='w',
-                           text=item['title'], fill='#1F2C42', font=F(9.0, True))
-
-            # 版本 + 大小
-            meta = []
-            if item.get('version'):
-                meta.append(item['version'])
-            if item.get('size'):
-                meta.append('%.1f MB' % (item['size'] / 1024 / 1024))
-            if meta:
-                cv.create_text(width - S(12), y + S(16), anchor='e',
-                               text='  ·  '.join(meta), fill=THEME['dim'],
-                               font=F(7.8, False, 'Consolas'))
-
-            # 说明
-            desc = item.get('desc') or ''
-            if desc:
-                cv.create_text(S(12), y + S(35), anchor='w', text=desc,
-                               fill=THEME['muted'], font=F(8.0),
-                               width=width - S(24))
-
-            self._cloud_card_hits.append((y, h, width))
-
-        cv.configure(scrollregion=(0, 0, width, total))
-
-        # 点击热区
-        for i, (y, hh, ww) in enumerate(self._cloud_card_hits):
-            tag = 'c%d' % i
-            cv.create_rectangle(0, y, ww, y + hh, fill='', outline='', tags=tag)
-            cv.tag_bind(tag, '<Button-1>',
-                        lambda e, idx=i: self._select_cloud_item(idx))
-
-        # 内容变了，滚动条要重新算滑块位置
-        self._sync_cloud_scroll()
-
-    def _sync_cloud_scroll(self):
-        """让滚动条跟着内容高度重新定位。"""
-        sb = getattr(self, 'cloud_scroll', None)
-        if sb is not None:
-            try:
-                sb._sync_from_target()
-            except Exception:
-                pass
-
-    def _cloud_ui_photo(self, img):
-        ui = getattr(self, '_cloud_ui', None)
-        if ui is None:
-            ui = self.ui
-        return ui.photo(img)
-
-    def _select_cloud_item(self, index):
-        items = self._cloud_visible_items()
-        if index < 0 or index >= len(items):
-            return
-        self._cloud_selected = index
-        self._render_cloud_cards()
-
-    def _refresh_cloud_filters(self, items):
-        """按分类重建筛选按钮。"""
-        row = getattr(self, 'cloud_filter_row', None)
-        if row is None:
-            return
-        for child in row.winfo_children():
-            child.destroy()
-        cats = []
-        for it in items:
-            c = it.get('category') or '其它'
-            if c not in cats:
-                cats.append(c)
-        cats.sort()
-        self._cloud_categories = ['全部'] + cats
-        current = self.cloud_filter_var.get()
-        if current not in self._cloud_categories:
-            current = '全部'
-            self.cloud_filter_var.set('全部')
-        for cat in self._cloud_categories:
-            rb = FlatRadio(row, cat, self.cloud_filter_var, cat,
-                           on_change=self._on_cloud_filter_changed,
-                           bg=THEME['inner'], fg=THEME['text'], font_pt=8.2)
-            rb.pack(side='left', padx=(0, S(10)))
-
-    def _on_cloud_filter_changed(self):
-        self._cloud_selected = None
-        self._render_cloud_cards()
-
-    def _make_store_frame(self):
-        """DiPlay 商店页：商店介绍 + 能力清单 + 一键安装。"""
-        inner = THEME['inner']
-        frame = tk.Frame(self.canvas, bg=inner, bd=0, highlightthickness=0)
-        pad = tk.Frame(frame, bg=inner)
-        pad.pack(fill='both', expand=True, padx=S(14), pady=S(12))
-
-        # 底部先占位：按钮行与激活说明都贴底固定。
-        # 原因：Tk 的 pack 在容器空间不足时会压缩「后 pack」的控件，
-        # 之前按钮排在最后，被压成 17px（云端页同款按钮是 35px）。
-        btn_row = tk.Frame(pad, bg=inner)
-        btn_row.pack(side='bottom', fill='x', pady=(S(10), 0))
-        self._mk_btn(btn_row, '安装 DiPlay 商店', self.install_store_app,
-                     primary=True).pack(side='left')
-        self._mk_btn(btn_row, '去云端商店看应用', self.goto_cloud_store).pack(
-            side='left', padx=(S(8), 0))
-        self._mk_launch_btn(btn_row).pack(side='left', padx=(S(8), 0))
-
-        # 激活说明：工具箱装机免费，但车机端那个商店本身要激活（不写价格）
-        price = tk.Frame(pad, bg='#FFF8EC', highlightthickness=0, bd=0)
-        price.pack(side='bottom', fill='x', pady=(S(8), 0))
-        price_row = tk.Frame(price, bg='#FFF8EC')
-        price_row.pack(fill='x', padx=S(10), pady=S(7))
-        tk.Label(price_row, text='激活说明', bg='#FFF8EC', fg='#8A5A0B',
-                 font=F(8.4, True)).pack(side='left', anchor='n')
-        tk.Label(price_row,
-                 text='安装到车机免费；装进车机的商店本身需要激活才能下载应用。',
-                 bg='#FFF8EC', fg='#8A5A0B', font=F(8.2), anchor='w',
-                 justify='left', wraplength=S(372)).pack(
-                     side='left', padx=(S(8), 0))
-
-        # 顶部：真实应用图标 + 名称 + 版本
-        head = tk.Frame(pad, bg=inner)
-        head.pack(fill='x')
-        icon_path = os.path.join(self.base_dir, 'assets_icons', 'DiPlayStore.png')
-        if os.path.isfile(icon_path):
-            try:
-                photo = ImageTk.PhotoImage(
-                    Image.open(icon_path).convert('RGBA').resize((S(46), S(46)), RESAMPLE),
-                    master=self.canvas)
-                self._store_icon_ref = photo
-                tk.Label(head, image=photo, bg=inner, bd=0,
-                         highlightthickness=0).pack(side='left')
-            except Exception:
-                pass
-        title_box = tk.Frame(head, bg=inner)
-        title_box.pack(side='left', fill='x', expand=True, padx=(S(12), 0))
-        tk.Label(title_box, text='DiPlay 应用商店', bg=inner, fg=THEME['text'],
-                 font=F(11.0, True), anchor='w').pack(anchor='w')
-        self.store_version_label = tk.Label(
-            title_box, text='版本 2.0.11 · 包名 com.diplay.store', bg=inner,
-            fg=THEME['dim'], font=F(8.0, False, 'Consolas'), anchor='w')
-        self.store_version_label.pack(anchor='w', pady=(S(2), 0))
-        # 安装入口只保留页脚那一处（原顶部「安装到车机」与页脚「安装 DiPlay 商店」
-        # 是同一个 install_store_app，重复了，按用户要求去掉头部这个）。
-
-        tk.Frame(pad, bg=THEME['line'], height=1).pack(
-            fill='x', pady=(S(12), S(10)))
-
-        tk.Label(pad, text='辅助功能 · FEATURES', bg=inner, fg=THEME['warn'],
-                 font=F(8.4, True)).pack(anchor='w')
-
-        feats = [
-            ('close', '部分车型支持卸载',
-             '部分车型（三代逸动 / 逸达 / A05、二代 CS75PLUS 等）'
-             '可通过卸载辅助解除卸载限制。'),
-            ('phone', '悬浮球辅助显示，支持开机自启动',
-             '有些车机桌面不显示应用图标，可以使用悬浮球辅助显示，\n'
-             '并支持开机自启动。'),
-            ('refresh', '应用更新时可覆盖安装',
-             '车机上已装的应用有新版本时，商店会提示更新，可直接覆盖安装，'
-             '无需先卸载旧版，配置和数据都会保留。'),
-        ]
-        for icon, title, desc in feats:
-            item = tk.Frame(pad, bg=inner)
-            item.pack(fill='x', pady=(S(9), 0))
-            # 标题行：小圆点 + 标题
-            head_row = tk.Frame(item, bg=inner)
-            head_row.pack(fill='x')
-            dot = tk.Canvas(head_row, width=S(10), height=S(10), bg=inner,
-                            highlightthickness=0, bd=0)
-            dot.pack(side='left', anchor='n', pady=(S(3), 0))
-            dot.create_oval(S(2), S(2), S(8), S(8), fill='#F0A93A', outline='')
-            tk.Label(head_row, text=title, bg=inner, fg=THEME['text'],
-                     font=F(9.0, True), anchor='w').pack(side='left',
-                                                         padx=(S(4), 0))
-            # 说明：单独一行，缩进对齐标题
-            tk.Label(item, text=desc, bg=inner, fg=THEME['muted'],
-                     font=F(8.2), anchor='w', justify='left',
-                     wraplength=S(400)).pack(fill='x', padx=(S(14), 0),
-                                             pady=(S(2), 0))
-
-        tk.Frame(pad, bg=THEME['line'], height=1).pack(
-            fill='x', pady=(S(12), S(9)))
-
-        self.store_status_label = tk.Label(
-            pad,
-            text='商店内含投屏、互联、音乐、导航等应用，在车机端点开即可安装。',
-            bg=inner, fg=THEME['muted'], font=F(8.2), anchor='w',
-            justify='left')
-        self.store_status_label.pack(fill='x')
-
-        # 按钮行与激活说明已在方法开头贴底创建，这里不再重复。
-        return frame
-
-    def goto_cloud_store(self):
-        self.switch_tab('cloud')
-        if not getattr(self, '_cloud_items', None):
-            self.refresh_cloud_list()
-
-    def install_store_app(self):
-        """云端商店安装入口（已停用）。"""
-        messagebox.showinfo('提示', '该功能暂不可用。')
 
     def _make_terminal_frame(self):
         """终端页：直接下 adb shell 命令。"""
@@ -3734,22 +2386,8 @@ class ADBToolBox:
 
     def _initial_logs(self):
         self._append_log('DiPlay Toolbox v4.1 · 部署控制台已就绪', 'success')
-        if apk_pack.find_pack_exe():
-            self._append_log(
-                '安装包：已加密内置，安装时本地解密，无需联网', 'muted')
-        else:
-            self._append_log(
-                '安装包：不内置，安装时按车型平台从云端下载（R2 优先，OSS 兜底）',
-                'muted')
-        cloud = getattr(self, '_cloud_manifest', None)
-        if cloud:
-            source = ('远程签名清单'
-                      if getattr(self, '_cloud_source', '') == 'remote'
-                      else '内置清单')
-            self._append_log(
-                f'云端资源：{len(cloud["files"])} 个 APK（{source}），'
-                '安装时从 R2 下载（失败自动切 OSS）',
-                'muted')
+        self._append_log(
+            '安装包：本地目录，直接读取，无需联网', 'muted')
         self._append_log('等待车机连接，连接后点击「刷新设备」', 'muted')
 
     def _poll_queue(self):
@@ -3807,12 +2445,8 @@ class ADBToolBox:
         self.log_text.configure(state='disabled')
         self._append_log('日志已清空', 'muted')
 
-    # 需要授权才能使用的页签（DiPlay 应用商店不需要授权）
-    LICENSED_TABS = {'cloud': '云端商店'}
 
     def switch_tab(self, name):
-        # 2026-12-09：云端商店 / DiPlay 商店 未激活也允许打开查看页面信息，
-        # 授权门禁下沉到「安装/下载」等实际操作（见 _require_license）。
         if name == self._tab:
             return
         self._tab = name
@@ -3836,150 +2470,6 @@ class ADBToolBox:
             self.log_text.see('end')
         self._sync_launch_buttons()
 
-    # ---------- 授权激活（操作级门禁：页面可看，安装/下载需授权）----------
-    def _require_license(self, action='该功能'):
-        """执行「使用类」操作前的授权门禁：页面可看，下载安装要授权。
-
-        未激活：弹激活窗；已激活：后台再向云端名单复验一次（R2→OSS），
-        复验通过后才继续原操作。这样名单里移除设备码会立刻生效。
-        """
-        if not self._licensed:
-            self._pending_action = action
-            # 传 'cloud'，弹窗里显示「云端商店」而不是「该功能」
-            self._request_activation('cloud')
-            return False
-        self._verify_license_action(action)
-        return False  # 复验通过后由 _on_license_action_checked 继续
-
-    def _verify_license_action(self, action):
-        """下载前后台复验云端授权名单，避免用内存里的旧状态放行。"""
-        self.log('正在复验云端授权名单…', 'muted')
-
-        def worker():
-            try:
-                ok, msg, _payload, source = check_license_cloud_ex(
-                    load_license_code(), get_device_code(), online=True)
-                self._post(self._on_license_action_checked,
-                           ok, msg, source, action)
-            except Exception as e:
-                self._post(self._on_license_action_checked,
-                           False, str(e), '', action)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_license_action_checked(self, ok, msg, source, action):
-        self._licensed = bool(ok)
-        self._license_source = source
-        self._refresh_license_marks()
-        if not ok:
-            self.log('云端授权校验未通过：%s' % msg, 'warn')
-            self._pending_action = action
-            self._request_activation('cloud')
-            return
-        if source == 'cache':
-            self.log('云端名单暂不可达，使用本地缓存授权（联网后自动复验）', 'warn')
-        else:
-            self.log('云端授权名单复验通过', 'success')
-        retry = {
-            'install_cloud_app': self.install_cloud_app,
-            'install_cloud_store': self.install_cloud_store,
-        }.get(action)
-        if retry:
-            retry(True)
-
-    def _refresh_license_online(self):
-        """授权名单刷新（已停用）。"""
-        return
-
-    def _apply_license_state(self, ok, msg, source):
-        changed = bool(self._licensed) != bool(ok)
-        self._licensed = bool(ok)
-        self._license_source = source
-        self._refresh_license_marks()
-        if changed:
-            if ok:
-                self.log('云端授权名单复验通过', 'success')
-            else:
-                self.log('授权已失效：%s' % (msg or '云端名单已移除本机授权'), 'warn')
-
-    def _request_activation(self, tab_name):
-        """弹出功能激活窗；激活成功后自动重试被拦下的操作。"""
-        if self._activation is not None:
-            # 窗口可能被外部销毁（如 WM_DELETE_WINDOW 绕过 close），
-            # 此时必须当作不存在，否则再点安装永远不弹。
-            alive = False
-            try:
-                alive = bool(self._activation.winfo_exists())
-            except Exception:
-                alive = False
-            if alive:
-                try:
-                    self._activation.lift()
-                    self._activation.focus_force()
-                except Exception:
-                    pass
-                return
-            self._activation = None
-        feature = self.LICENSED_TABS.get(tab_name, '该功能')
-        self._pending_tab = tab_name
-        try:
-            self._activation = ActivationDialog(
-                self.master, on_success=self._on_activated,
-                on_close=lambda: setattr(self, '_activation', None),
-                feature=feature)
-        except Exception as e:
-            self._activation = None
-            self._pending_tab = None
-            messagebox.showerror('错误', '授权窗口打开失败：%s' % e)
-
-    def _on_activated(self, code=None):
-        self._licensed = True
-        self._license_source = 'cloud'  # 激活时已在线验过云端名单
-        self._activation = None
-        pending = self._pending_tab
-        self._pending_tab = None
-        action = getattr(self, '_pending_action', '')
-        self._pending_action = ''
-        self._append_log('授权激活成功，云端商店已解锁', 'success')
-        self._refresh_license_marks()
-        if pending and self._tab != pending:
-            self.switch_tab(pending)
-        # 自动重试刚才被授权拦下的操作（如「安装到车机」）
-        if action:
-            retry = {
-                'install_store_app': self.install_store_app,
-                'install_cloud_app': self.install_cloud_app,
-                'install_cloud_store': self.install_cloud_store,
-            }.get(action)
-            if retry:
-                # 激活弹窗已完成云端验签，直接执行，不再走一次门禁复验
-                self.master.after(120, lambda fn=retry: fn(True))
-
-    def _refresh_license_marks(self):
-        """刷新云端商店的「需授权」标识。"""
-        state = 'hidden' if self._licensed else 'normal'
-        # 页签角标
-        for item in getattr(self, '_license_badge_items', []):
-            try:
-                self.canvas.itemconfigure(item, state=state)
-            except Exception:
-                pass
-        # 功能模块入口上的锁标
-        for item in getattr(self, '_feature_lock_items', []):
-            try:
-                self.canvas.itemconfigure(item, state=state)
-            except Exception:
-                pass
-        # 页面内授权状态条（云端商店常驻显示，不随授权隐藏）
-        self._update_cloud_license_bar()
-
-    def _sync_license_ui(self):
-        """按当前授权状态同步所有标识（启动阶段只读缓存，不阻塞界面）。"""
-        self._licensed = has_valid_license()
-        self._license_source = 'cache' if self._licensed else ''
-        self._refresh_license_marks()
-
-    # ---------- 状态展示 ----------
     def _set_status(self, text, color):
         try:
             self.canvas.itemconfigure(self._status_text, text=text, fill=color)
@@ -4081,12 +2571,7 @@ class ADBToolBox:
                 tile.set_enabled(not self._busy)
 
     def _apk_available(self, apk_name):
-        if find_local_apk(self.base_dir, apk_name):
-            return True
-        cloud = getattr(self, '_cloud_manifest', None)
-        if cloud and apk_name in cloud.get('files', {}):
-            return True
-        return apk_name in getattr(self, '_packed_names', set())
+        return bool(find_local_apk(self.base_dir, apk_name))
 
     def _platform_prefix(self):
         """当前平台的文件名前缀。"""
@@ -4212,7 +2697,7 @@ class ADBToolBox:
     def adb_command(self, command, need_shell=False, hide_output=False):
         try:
             args = ['shell', command] if need_shell else command.split()
-            result = self._run_adb(args, input_text='adb36987\n' if need_shell else None)
+            result = self._run_adb(args, input_text=(SHELL_INPUT if need_shell else None))
 
             if hide_output:
                 return result.returncode == 0
@@ -4330,59 +2815,14 @@ class ADBToolBox:
         self._run_task(display + ' 安装',
                        lambda: self._install_task(apk_name, display, system_name))
 
-    def _cloud_package_of(self, apk_name):
-        """从云端清单原始数据里取某个 APK 对应的包名（清单条目带 package）。"""
-        payload = getattr(self, '_cloud_payload', None) or {}
-        entry = (payload.get('files') or {}).get(apk_name)
-        if isinstance(entry, dict):
-            return entry.get('package') or ''
-        return ''
-
     def _install_task(self, apk_name, display, system_name):
         import shutil
         import tempfile
 
         apk_path = find_local_apk(self.base_dir, apk_name)
-        packed_exe = None
-        packed_index = None
-        cloud_manifest = None
-
         if not apk_path:
-            candidate = apk_pack.find_pack_exe()
-            if candidate:
-                try:
-                    candidate_index = apk_pack.read_index(candidate)
-                    if apk_name in candidate_index['files']:
-                        packed_exe = candidate
-                        packed_index = candidate_index
-                except Exception:
-                    packed_exe = None
-
-        if not apk_path and not packed_exe:
-            cloud_manifest = getattr(self, '_cloud_manifest', None)
-            if not cloud_manifest:
-                try:
-                    cloud_manifest = cloud_apk.load_manifest(self.base_dir)
-                except Exception:
-                    cloud_manifest = None
-            if not cloud_manifest:
-                # 发布版不内置 APK，这里现场拉一次签名清单再下载。
-                self.log('正在获取云端清单…', 'muted')
-                try:
-                    payload = cloud_remote.fetch_remote_manifest(timeout=20)
-                    cloud_manifest = cloud_apk.normalize_manifest(payload)
-                    cloud_manifest = cloud_apk.use_r2_source(cloud_manifest)
-                except Exception:
-                    self.log('错误：无法获取云端应用清单，请检查网络后重试', 'error')
-                    self.log('提示：安装包改为联网下载，需要能正常访问外网。', 'muted')
-                    return
-                self._cloud_manifest = cloud_manifest
-                self._cloud_source = 'remote'
-                # 原始清单里带 package 字段，记住它才能在安装后启动应用
-                self._cloud_payload = payload
-            if apk_name not in cloud_manifest['files']:
-                self.log(f'错误：云端没有 {apk_name}，请确认车型平台是否选对', 'error')
-                return
+            self.log(f'错误：本地没有 {apk_name}，请把安装包放到程序目录的 assets 子目录', 'error')
+            return
 
         self.log(f"开始安装 {display}（{system_name}系统）…", 'info')
         self.log(f"安装包：{apk_name}", 'muted')
@@ -4392,26 +2832,7 @@ class ADBToolBox:
         # temp_dir 本身是随机的，明文文件仍只在临时目录中短暂存在。
         temp_apk = os.path.join(temp_dir, apk_name)
         try:
-            if packed_exe:
-                self.log('正在解出内置安装包…', 'muted')
-                apk_pack.extract_apk(packed_exe, apk_name, temp_apk, packed_index)
-            elif cloud_manifest:
-                entry = cloud_manifest['files'][apk_name]
-                total_mb = entry['size'] / 1024 / 1024
-                self.log(f'正在从云端下载安装包（{total_mb:.1f} MB）…', 'info')
-                last_pct = [-10]
-
-                def on_progress(done, total):
-                    pct = 100 if total <= 0 else int(done * 100 / total)
-                    if pct >= last_pct[0] + 10 or done >= total:
-                        last_pct[0] = pct - (pct % 10)
-                        self.log(f'云端下载进度：{pct}%', 'muted')
-
-                cloud_apk.download_apk(
-                    cloud_manifest, apk_name, temp_apk, progress=on_progress,
-                    license_key=load_license_code())
-            else:
-                shutil.copy2(apk_path, temp_apk)
+            shutil.copy2(apk_path, temp_apk)
         except Exception as e:
             self.log(f"错误：安装包准备失败（{e}）", 'error')
             shutil.rmtree(temp_dir, ignore_errors=True)
@@ -4431,7 +2852,7 @@ class ADBToolBox:
                 pass
 
             self.log('安装应用中，请稍候…', 'info')
-            self._pm_install(remote, display, self._cloud_package_of(apk_name))
+            self._pm_install(remote, display)
 
             self.adb_command(f"rm {remote}", need_shell=True, hide_output=True)
         finally:
@@ -4453,7 +2874,7 @@ class ADBToolBox:
         if not pkg:
             before = self._device_packages()
         try:
-            result = self._run_adb(cmd, input_text='adb36987\n', timeout=180)
+            result = self._run_adb(cmd, input_text=SHELL_INPUT, timeout=180)
         except subprocess.TimeoutExpired:
             self.log('安装超时，请检查车机状态', 'error')
             return False
@@ -4673,7 +3094,7 @@ class ADBToolBox:
         """车机当前的包名集合（用来判断刚装上去的是哪个应用）。"""
         try:
             result = self._run_adb(['shell', 'pm', 'list', 'packages'],
-                                   input_text='adb36987\n', timeout=45)
+                                   input_text=SHELL_INPUT, timeout=45)
         except Exception:
             return set()
         out = result.stdout or ''
@@ -4809,8 +3230,8 @@ class ADBToolBox:
             return _R()
 
     def _wifi_sh(self, cmd, timeout=10):
-        """执行车机 shell 命令，自动输入内置 shell 密码。"""
-        r = self._wifi_run(['shell', cmd], input_text='adb36987\n', timeout=timeout)
+        """执行车机 shell 命令；若 SHELL_PASSWORD 配置了密码则自动输入。"""
+        r = self._wifi_run(['shell', cmd], input_text=SHELL_INPUT, timeout=timeout)
         out = ((r.stdout or '') + (r.stderr or '')).strip()
         return out
 
@@ -4882,7 +3303,7 @@ class ADBToolBox:
         out = self._wifi_sh('setprop ctl.restart adbd', 3)
         if self._wifi_denied(out):
             self._wifi_run(['shell', '(stop adbd; start adbd) >/dev/null 2>&1 &'],
-                           input_text='adb36987\n', timeout=4)
+                           input_text=SHELL_INPUT, timeout=4)
             trace.append('ctl.restart 不可用，改用后台 stop/start 兜底')
 
     def _wifi_try_tcpip(self, port, ips, trace):
@@ -5191,151 +3612,6 @@ class ADBToolBox:
 
         self._run_bg('签名并安装', task)
 
-    # ==================== 云端商店（与手机版同款逻辑） ====================
-    @staticmethod
-    def _cloud_manifest_from_payload(payload):
-        """把签名清单的 payload 转成 cloud_apk 能用的清单结构。"""
-        files = {}
-        for name, entry in ((payload or {}).get('files') or {}).items():
-            try:
-                nonce = bytes.fromhex(str(entry.get('nonce') or ''))
-            except Exception:
-                nonce = b''
-            files[name] = {
-                'object': entry.get('object') or name,
-                'size': int(entry.get('size') or 0),
-                'sha256': str(entry.get('sha256') or ''),
-                'nonce': nonce,
-            }
-        return {
-            'version': 1,
-            'base_url': str((payload or {}).get('base_url') or ''),
-            'alt_base_url': '',
-            'files': files,
-        }
-
-    def refresh_cloud_list(self):
-        # 必须先选车型平台：清单按平台前缀过滤，没选平台拉到的内容是错的
-        if not self._platform_prefix():
-            self.log('请先在右侧「系统平台」选择车型平台，再拉取云端清单', 'warn')
-            self._flash('请先选择车型平台')
-            try:
-                self.cloud_status.configure(text='请先选择车型平台，再刷新清单')
-            except Exception:
-                pass
-            return
-        # StringVar 只能在主线程读，先取平台前缀再进后台线程
-        prefix = self._platform_prefix()
-        platform_name = self.system_var.get() or '全部平台'
-
-        def task():
-            self.log('正在拉取云端商店清单…', 'info')
-            try:
-                payload = cloud_remote.fetch_remote_manifest(timeout=20)
-            except Exception as e:
-                self.log(f'云端清单拉取失败：{e}', 'error')
-                self._post(self.cloud_status.configure,
-                           text='拉取失败，请检查网络后重试')
-                return
-            items = []
-            for name, entry in (payload.get('files') or {}).items():
-                if prefix and not name.startswith(prefix + '-'):
-                    continue
-                disp = entry.get('display') or {}
-                items.append({
-                    'file': name,
-                    'title': disp.get('name') or name,
-                    'category': disp.get('category') or '',
-                    'desc': disp.get('desc') or '',
-                    'version': entry.get('version') or '',
-                    'package': entry.get('package') or '',
-                    'size': int(entry.get('size') or 0),
-                })
-            items.sort(key=lambda it: (it['category'], it['title']))
-            self._cloud_payload = payload
-            self._post(self._show_cloud_items, items, platform_name)
-            self.log(f'云端清单已更新：{len(items)} 个应用', 'success')
-            if not self._licensed:
-                # 清单可以随便看，真正下载安装才需要授权
-                self.log('未激活：清单可查看，下载安装需要授权激活', 'warn')
-
-        self._run_bg('刷新云端清单', task)
-
-    def _show_cloud_items(self, items, platform_name=''):
-        self._cloud_items = items
-        self._cloud_selected = None
-        self._refresh_cloud_filters(items)
-        self._render_cloud_cards()
-        suffix = '' if self._licensed else ' · 未激活，下载安装需授权'
-        self.cloud_status.configure(
-            text=f'共 {len(items)} 个应用（当前平台 {platform_name or "全部"}）{suffix}')
-
-    def install_cloud_app(self, skip_check=False):
-        if not skip_check and not self._require_license('install_cloud_app'):
-            return
-        if not getattr(self, '_cloud_items', None):
-            self._flash('请先刷新云端清单')
-            return
-        sel = getattr(self, '_cloud_selected', None)
-        if sel is None:
-            self._flash('请先点选一个应用卡片')
-            return
-        items = self._cloud_visible_items()
-        if sel < 0 or sel >= len(items):
-            self._flash('请先点选一个应用卡片')
-            return
-        self._install_cloud_entry(items[sel])
-
-    def install_cloud_store(self, skip_check=False):
-        """云端商店安装入口（已停用）。"""
-        messagebox.showinfo('提示', '该功能暂不可用。')
-
-    def _install_cloud_entry(self, item):
-        if not self._require_device('云端安装'):
-            return
-        payload = getattr(self, '_cloud_payload', None)
-        if not payload:
-            self._flash('请先刷新云端清单')
-            return
-        name = item['file']
-        # 云端文件名可能带中文，推送前换成安全名，避免车机侧路径异常
-        safe = re.sub(r'[^A-Za-z0-9._-]', '_', name) or 'app.apk'
-        manifest = cloud_apk.use_r2_source(self._cloud_manifest_from_payload(payload))
-
-        def task():
-            self.log(f"正在下载 {item['title']}"
-                     f"（{item['size'] / 1024 / 1024:.1f} MB）…", 'info')
-            temp_dir = tempfile.mkdtemp(prefix='diplay_cloud_')
-            temp_apk = os.path.join(temp_dir, safe)
-            remote = f'/storage/emulated/0/{safe}'
-            last_pct = [-10]
-
-            def on_progress(done, total):
-                pct = 100 if total <= 0 else int(done * 100 / total)
-                if pct >= last_pct[0] + 20 or done >= total:
-                    last_pct[0] = pct - (pct % 20)
-                    self.log(f'下载进度：{pct}%', 'muted')
-
-            try:
-                cloud_apk.download_apk(manifest, name, temp_apk,
-                                       progress=on_progress, license_key=load_license_code())
-                if not self.adb_push(temp_apk, remote):
-                    self.log('推送失败，安装中止', 'error')
-                    return
-                try:
-                    os.remove(temp_apk)
-                except OSError:
-                    pass
-                self._pm_install(remote, item['title'], item.get('package') or '')
-                self.adb_command(f'rm {remote}', need_shell=True, hide_output=True)
-            except Exception as e:
-                self.log(f'云端安装失败：{e}', 'error')
-            finally:
-                shutil.rmtree(temp_dir, ignore_errors=True)
-
-        self._run_bg('云端安装', task)
-
-    # ==================== ADB 终端 ====================
     def _append_terminal(self, text, level='info'):
         if threading.current_thread() is not threading.main_thread():
             self._queue.put(('call', self._append_terminal, (text, level)))
@@ -5370,7 +3646,7 @@ class ADBToolBox:
 
         def task():
             try:
-                result = self._run_adb(['shell', cmd], input_text='adb36987\n',
+                result = self._run_adb(['shell', cmd], input_text=SHELL_INPUT,
                                        timeout=60)
             except subprocess.TimeoutExpired:
                 self._append_terminal('命令执行超时', 'error')
@@ -5477,7 +3753,7 @@ class ADBToolBox:
         try:
             result = self._run_adb(
                 ['shell', 'pm', 'list', 'packages', '-s', '-f'],
-                input_text='adb36987\n', timeout=60)
+                input_text=SHELL_INPUT, timeout=60)
         except Exception:
             return paths
         for line in (result.stdout or '').splitlines():
@@ -5495,7 +3771,7 @@ class ADBToolBox:
             # 少数 ROM 不支持 -f，退回不带路径的列表
             try:
                 result = self._run_adb(['shell', 'pm', 'list', 'packages', '-s'],
-                                       input_text='adb36987\n', timeout=60)
+                                       input_text=SHELL_INPUT, timeout=60)
                 for line in (result.stdout or '').splitlines():
                     line = line.strip()
                     if line.startswith('package:'):
@@ -5510,7 +3786,7 @@ class ADBToolBox:
         """取某个包的 APK 路径（pm path）。"""
         try:
             result = self._run_adb(['shell', 'pm', 'path', pkg],
-                                   input_text='adb36987\n', timeout=30)
+                                   input_text=SHELL_INPUT, timeout=30)
         except Exception:
             return ''
         for line in (result.stdout or '').splitlines():

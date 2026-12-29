@@ -134,7 +134,7 @@ extension Data {
         }
         self.init(out)
     }
-    // hexString 已由 CloudCrypto.swift 的 `extension Data` 提供，这里不再重复声明
+    // hexString 已由 BinaryUtils.swift 的 `extension Data` 提供，这里不再重复声明
 }
 
 // MARK: - OID 常量

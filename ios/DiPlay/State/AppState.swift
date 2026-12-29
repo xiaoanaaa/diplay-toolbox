@@ -42,7 +42,7 @@ enum AppSheet: Identifiable {
     }
 }
 
-/// 全局状态：连接、清单、授权、日志
+/// 全局状态：连接、沙箱安装包、应用、日志
 @MainActor
 final class AppState: ObservableObject {
 
@@ -52,17 +52,11 @@ final class AppState: ObservableObject {
     @Published var deviceName: String = ""
     @Published var deviceAddress: String = ""
 
-    @Published var manifest: Manifest?
-    @Published var manifestSource: String = "内置"
-    @Published var manifestError: String?
 
     @Published var logs: [LogLine] = []
     @Published var apps: [CarApps.Item] = []
     @Published var appsLoading = false
 
-    @Published var licenseStatus = "未授权"
-    @Published var licenseKey = ""
-    @Published var licenseMessage = ""
 
     @Published var busyText: String? {
         didSet { busySeconds = 0 }
@@ -72,7 +66,7 @@ final class AppState: ObservableObject {
 
     @Published var platform: CarPlatform = CarPlatform.all[0]
 
-    /// 底部 tab 选中项（0 连接 / 1 云端 / 2 商店 / 3 终端 / 4 我的）
+    /// 底部 tab 选中项（0 连接 / 1 终端 / 2 我的）
     @Published var selectedTab = 0
 
     /// 当前要呈现的弹窗（全 App 只有这一个呈现点）
@@ -104,7 +98,6 @@ final class AppState: ObservableObject {
                 self.scheduleAutoReconnect()
             }
         }
-        // 纯本地版：移除云端授权与清单加载
         // 供模拟器截图用：--platform=unit / 55p 等，正常启动走默认（梧桐）
         if let pid = LaunchArgs.value("platform") {
             platform = CarPlatform.byId(pid)
@@ -228,65 +221,6 @@ final class AppState: ObservableObject {
         return hits
     }
 
-    // MARK: 清单
-
-    private func loadBundledManifest() {
-        do {
-            manifest = try RemoteManifest.loadBundled()
-            manifestSource = "内置"
-        } catch {
-            manifestError = error.localizedDescription
-        }
-    }
-
-    func refreshManifest(silent: Bool = false) async {
-        if !silent { busyText = "正在刷新云端清单" }
-        defer { if !silent { busyText = nil } }
-        do {
-            let fresh = try await RemoteManifest.fetch()
-            manifest = fresh
-            manifestSource = "云端"
-            manifestError = nil
-            if !silent { showToast("清单已更新（\(fresh.files.count) 个应用）") }
-        } catch {
-            manifestError = error.localizedDescription
-            if !silent {
-                append("清单刷新失败：\(error.localizedDescription)，继续使用\(manifestSource)清单")
-                showToast("刷新失败，使用\(manifestSource)清单")
-            }
-        }
-    }
-
-    /// 按当前平台过滤后的云端应用
-    var platformFiles: [ManifestFile] {
-        guard let manifest = manifest else { return [] }
-        return manifest.files.filter { platform.matches(fileName: $0.name) }
-    }
-
-    /// 云端 APP：清单里除 DiPlay 商店安装包以外的全部应用，安装需要授权
-    var cloudFiles: [ManifestFile] {
-        platformFiles.filter { !$0.isStorePackage }
-    }
-
-    /// DiPlay 商店安装包（每平台一个），取自同一份云端清单，安装无需授权
-    var storeFile: ManifestFile? {
-        platformFiles.first { $0.isStorePackage }
-    }
-
-    // MARK: 授权判定
-
-    /// 已授权 = 名单里有本机且授权码匹配、未过期
-    var isLicensed: Bool {
-        licenseStatus != "未授权"
-    }
-
-    static let licenseHint = "云端 APP 需要授权后才能安装，请到「我的」页激活"
-
-    /// 纯本地版：无云端授权，留在当前页
-    func goActivate() {
-        // 无操作
-    }
-
     // MARK: 安装
 
     func documentsDirectory() -> URL {
@@ -314,65 +248,6 @@ final class AppState: ObservableObject {
         sandboxApks = items
             .filter { $0.pathExtension.lowercased() == "apk" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-    }
-
-    /// 从云端安装（云端 APP 默认需要授权；DiPlay 商店包走 requireLicense=false）
-    func installCloudFile(_ file: ManifestFile, requireLicense: Bool = true) async {
-        guard let manifest = manifest else { return }
-        guard isConnected, adb.isConnected else {
-            showToast("车机连接已断开，请重新连接")
-            return
-        }
-        guard !isBusy else { return }
-        if requireLicense && !isLicensed {
-            append("已拦截安装 \(file.name)：未授权")
-            showToast(AppState.licenseHint)
-            return
-        }
-
-        busyText = "下载 \(file.displayName)"
-        progress = 0
-        defer { busyText = nil; progress = 0 }
-
-        let dest = documentsDirectory().appendingPathComponent(file.name)
-        do {
-            if !FileManager.default.fileExists(atPath: dest.path) {
-                append("开始下载 \(file.name)（\(formatSize(file.size))）")
-                try await CloudApk.download(manifest: manifest, file: file, dest: dest) { value in
-                    Task { @MainActor in self.progress = value }
-                }
-                append("下载并解密完成")
-            } else {
-                append("本地已有 \(file.name)，跳过下载")
-            }
-
-            busyText = "安装 \(file.displayName)"
-            let outcome = try await adb.installApk(localURL: dest, pkg: file.pkg) { value in
-                Task { @MainActor in self.progress = value }
-            }
-            switch outcome {
-            case .success:
-                append("安装成功：\(file.name)")
-                showToast("安装成功")
-                await loadApps()
-            case .failed(let reason):
-                append("安装失败：\(file.name)（\(reason)）")
-                showToast("安装失败：\(reason)")
-            }
-        } catch {
-            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            append("安装失败：\(message)")
-            showToast(message)
-        }
-    }
-
-    /// 商店页：装 DiPlay 商店安装包，免授权
-    func installStore() async {
-        guard let file = storeFile else {
-            showToast("清单里没有当前平台的商店安装包")
-            return
-        }
-        await installCloudFile(file, requireLicense: false)
     }
 
     /// 安装本地选择的 APK
@@ -552,42 +427,6 @@ final class AppState: ObservableObject {
         }
         timer.resume()
         busyWatchdog = timer
-    }
-
-    // MARK: 授权
-
-    func refreshLicense(silent: Bool = false) async {
-        do {
-            let list = try await License.fetchList()
-            updateLicense(list)
-        } catch {
-            if let cached = try? License.cachedList() {
-                updateLicense(cached)
-            }
-            if !silent {
-                append("授权名单刷新失败：\(error.localizedDescription)")
-            }
-        }
-    }
-
-    private func updateLicense(_ list: [String: License.Entry]) {
-        licenseStatus = License.statusText(licenses: list, key: licenseKey)
-        if let reason = License.check(licenses: list, inputKey: licenseKey) {
-            licenseMessage = reason
-        } else {
-            licenseMessage = ""
-        }
-    }
-
-    func activate(_ key: String) async {
-        licenseKey = key
-        License.saveKey(key)
-        await refreshLicense()
-        if licenseMessage.isEmpty {
-            showToast("授权成功：\(licenseStatus)")
-        } else {
-            showToast(licenseMessage)
-        }
     }
 
     // MARK: 工具

@@ -97,8 +97,8 @@ final class AdbClient {
     private(set) var deviceIP = ""
     private(set) var devicePort: UInt16 = 5555
 
-    /// 长安车机定制 shell 需要密码，与电脑版 stdin 管道输入的 adb36987 一致
-    var shellPassword = "adb36987"
+    /// 部分车机定制 shell 需要密码认证；本仓库不内置任何口令，需要时由用户填入。
+    var shellPassword = ""
 
     var onLog: ((String) -> Void)?
     var onConnectionLost: ((String) -> Void)?
@@ -523,7 +523,7 @@ final class AdbClient {
         var offset = 0
         while offset < data.count {
             guard isConnected else { throw AdbError.message("连接已断开") }
-            // 固定 64KB 一块（与安卓版车机商店 pushViaShell 一致）。
+            // 固定 64KB 一块（与安卓版 pushViaShell 一致）。
             // 之前按 maxData(256KB) 发，这台定制 adbd 扛不住大块 WRTE，中途会掐流。
             let len = min(Self.syncChunk, data.count - offset)
             let chunk = Array(data[offset..<(offset + len)])
@@ -887,7 +887,7 @@ final class AdbClient {
 
         var sent: Int64 = 0
         while true {
-            let chunk = try CloudCrypto.readFully(handle, count: Self.syncChunk)
+            let chunk = try BinIO.readFully(handle, count: Self.syncChunk)
             if chunk.isEmpty { break }
             var dataFrame = LE.u32(Self.SYNC_DATA) + LE.u32(UInt32(chunk.count))
             dataFrame.append(contentsOf: chunk)
@@ -1063,7 +1063,7 @@ final class AdbClient {
                     defer { try? handle.close() }
                     var sent: Int64 = 0
                     while true {
-                        let chunk = try CloudCrypto.readFully(handle, count: Self.syncChunk)
+                        let chunk = try BinIO.readFully(handle, count: Self.syncChunk)
                         if chunk.isEmpty { break }
                         try self.syncWrite(stream, Array(chunk))
                         sent += Int64(chunk.count)

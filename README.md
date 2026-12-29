@@ -6,8 +6,8 @@
 
 | 目录 | 平台 | 版本 | 技术栈 |
 |---|---|---|---|
-| `android/` | 安卓手机端 | v3.1.0 (vc51) | Java / Gradle / USB ADB |
-| `ios/` | iOS 端 | v3.0.0 (build 30) | Swift / SwiftUI / 无线 ADB |
+| `android/` | 安卓手机端 | v3.1.2 (vc53) | Java / Gradle / USB ADB |
+| `ios/` | iOS 端 | v3.0.2 (build 32) | Swift / SwiftUI / 无线 ADB |
 | `pc/` | Windows 电脑版 | v4.1 | Python / Tkinter / Nuitka |
 
 ## 功能
@@ -39,7 +39,7 @@ keyPassword=你的key密码
 
 ### iOS
 
-用 Xcode 打开 `ios/DiPlay.xcodeproj`，配置自己的开发团队签名后编译。仓库 `.github/workflows/build-ipa.yml` 为 ad-hoc 打包流水线示例。
+用 Xcode 打开 `ios/DiPlay.xcodeproj`，配置自己的开发团队签名后即可编译。仓库 `ios/push.sh` 提供推送到你自己的 GitHub 仓库、用云端 macOS 出 ad-hoc IPA 的脚本示例（需自行在目标仓库配置 Actions 工作流）。
 
 ### PC
 
@@ -55,8 +55,9 @@ python build_offline.py --onefile --no-lto
 ## 安全说明
 
 1. **签名密钥**：本仓库不包含任何发布签名私钥、keystore 或证书，请自行生成并妥善保管。
-2. **车机 shell 密码**：源码中为兼容特定车机定制 shell 保留了内置认证密码（按原样开源，未做移除）。若用于其它环境或二次分发，请自行评估并替换。
-3. **来源与授权**：代码按 MIT License 开源，使用者需自行承担车机操作风险；请仅用于自有设备。
+2. **车机 shell 密码**：源码不再内置任何口令。若你的车机定制 shell 需要密码认证，请在各端的密码输入入口自行填写。
+3. **纯本地实现**：三端均为本地运行，仓库内不含云端清单、授权名单、下载鉴权或相关密钥逻辑。
+4. **来源与授权**：代码按 MIT License 开源，使用者需自行承担车机操作风险；请仅用于自有设备。
 
 ## License
 

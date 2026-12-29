@@ -1,6 +1,3 @@
-import java.security.KeyStore
-import java.security.MessageDigest
-import java.security.cert.X509Certificate
 import java.util.Properties
 
 plugins {
@@ -14,21 +11,6 @@ val signingProps = Properties().apply {
     if (signingFile.exists()) signingFile.inputStream().use { load(it) }
 }
 val hasReleaseSigning = signingFile.exists()
-
-// 构建期读取 release 证书指纹并做简单异或混淆，明文不会出现在 dex 的字符串池里。
-// 运行时由 Integrity.java 还原后与自身签名比对，重签名包直接判定为篡改。
-val signatureFingerprintObfuscated: String = if (hasReleaseSigning) {
-    val ks = KeyStore.getInstance("JKS")
-    val pwd = signingProps.getProperty("storePassword").toCharArray()
-    rootProject.file(signingProps.getProperty("storeFile")).inputStream().use { ks.load(it, pwd) }
-    val cert = ks.getCertificate(signingProps.getProperty("keyAlias")) as X509Certificate
-    val fp = MessageDigest.getInstance("SHA-256").digest(cert.encoded)
-    fp.mapIndexed { i, b -> String.format("%02x", (b.toInt() and 0xFF) xor ((i * 37 + 11) and 0xff)) }
-            .joinToString("")
-} else {
-    // 无签名配置时用固定占位值，保证 debug 构建可通过
-    "0".repeat(64)
-}
 
 android {
     namespace = "com.shihab.car.installer"
@@ -54,9 +36,8 @@ android {
         applicationId = "com.shihab.car.installer"
         minSdk = 24
         targetSdk = 34
-        versionCode = 51
-        versionName = "3.1.0"
-        buildConfigField("String", "SIGNATURE_FP", "\"$signatureFingerprintObfuscated\"")
+        versionCode = 53
+        versionName = "3.1.2"
     }
 
     buildFeatures {

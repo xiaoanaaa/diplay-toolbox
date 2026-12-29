@@ -8,14 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		BB0000000000000000000001 /* DiPlayApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000001 /* DiPlayApp.swift */; };
-		BB0000000000000000000002 /* Keccak.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000002 /* Keccak.swift */; };
-		BB0000000000000000000003 /* CloudCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000003 /* CloudCrypto.swift */; };
-		BB0000000000000000000020 /* Integrity.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000020 /* Integrity.swift */; };
-		BB0000000000000000000004 /* CanonicalJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000004 /* CanonicalJSON.swift */; };
-		BB0000000000000000000005 /* Manifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000005 /* Manifest.swift */; };
-		BB0000000000000000000006 /* StreamDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000006 /* StreamDownloader.swift */; };
-		BB0000000000000000000007 /* License.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000007 /* License.swift */; };
-		BB0000000000000000000019 /* AppUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF000000000000000000001B /* AppUpdate.swift */; };
+		BB0000000000000000000003 /* BinaryUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000003 /* BinaryUtils.swift */; };
 		BB0000000000000000000008 /* AdbKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000008 /* AdbKey.swift */; };
 		BB00000000000000000000A4 /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF00000000000000000000A4 /* SelfTest.swift */; };
 		BB00000000000000000000A3 /* ApkSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF00000000000000000000A3 /* ApkSigner.swift */; };
@@ -31,25 +24,16 @@
 		BB0000000000000000000010 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000010 /* Theme.swift */; };
 		BB0000000000000000000011 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000011 /* RootView.swift */; };
 		BB0000000000000000000012 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000012 /* HomeView.swift */; };
-		BB0000000000000000000013 /* StoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000013 /* StoreView.swift */; };
 		BB0000000000000000000014 /* AppsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000014 /* AppsView.swift */; };
 		BB0000000000000000000015 /* ConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000015 /* ConsoleView.swift */; };
 		BB0000000000000000000016 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000016 /* AboutView.swift */; };
 		BB00000000000000000000A6 /* DocumentPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF00000000000000000000A6 /* DocumentPicker.swift */; };
-		BB00000000000000000000A5 /* CloudView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF00000000000000000000A5 /* CloudView.swift */; };
 		BB0000000000000000000017 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000017 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		FF0000000000000000000001 /* DiPlayApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiPlayApp.swift; sourceTree = "<group>"; };
-		FF0000000000000000000002 /* Keccak.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keccak.swift; sourceTree = "<group>"; };
-		FF0000000000000000000003 /* CloudCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudCrypto.swift; sourceTree = "<group>"; };
-		FF0000000000000000000020 /* Integrity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Integrity.swift; sourceTree = "<group>"; };
-		FF0000000000000000000004 /* CanonicalJSON.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanonicalJSON.swift; sourceTree = "<group>"; };
-		FF0000000000000000000005 /* Manifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Manifest.swift; sourceTree = "<group>"; };
-		FF0000000000000000000006 /* StreamDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamDownloader.swift; sourceTree = "<group>"; };
-		FF0000000000000000000007 /* License.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = License.swift; sourceTree = "<group>"; };
-		FF000000000000000000001B /* AppUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdate.swift; sourceTree = "<group>"; };
+		FF0000000000000000000003 /* BinaryUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BinaryUtils.swift; sourceTree = "<group>"; };
 		FF0000000000000000000008 /* AdbKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdbKey.swift; sourceTree = "<group>"; };
 		FF0000000000000000000009 /* AdbSocket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdbSocket.swift; sourceTree = "<group>"; };
 		FF000000000000000000000A /* AdbClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdbClient.swift; sourceTree = "<group>"; };
@@ -65,12 +49,10 @@
 		FF0000000000000000000010 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		FF0000000000000000000011 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		FF0000000000000000000012 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
-		FF0000000000000000000013 /* StoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreView.swift; sourceTree = "<group>"; };
 		FF0000000000000000000014 /* AppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsView.swift; sourceTree = "<group>"; };
 		FF0000000000000000000015 /* ConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleView.swift; sourceTree = "<group>"; };
 		FF0000000000000000000016 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		FF00000000000000000000A6 /* DocumentPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentPicker.swift; sourceTree = "<group>"; };
-		FF00000000000000000000A5 /* CloudView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudView.swift; sourceTree = "<group>"; };
 		FF0000000000000000000017 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		FF0000000000000000000019 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		FF000000000000000000001A /* DiPlay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DiPlay.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -111,14 +93,7 @@
 		AA0000000000000000000003 /* Core */ = {
 			isa = PBXGroup;
 			children = (
-				FF0000000000000000000002 /* Keccak.swift */,
-				FF0000000000000000000003 /* CloudCrypto.swift */,
-				FF0000000000000000000020 /* Integrity.swift */,
-				FF0000000000000000000004 /* CanonicalJSON.swift */,
-				FF0000000000000000000005 /* Manifest.swift */,
-				FF0000000000000000000006 /* StreamDownloader.swift */,
-				FF0000000000000000000007 /* License.swift */,
-				FF000000000000000000001B /* AppUpdate.swift */,
+				FF0000000000000000000003 /* BinaryUtils.swift */,
 				FF0000000000000000000008 /* AdbKey.swift */,
 				FF0000000000000000000009 /* AdbSocket.swift */,
 				FF000000000000000000000A /* AdbClient.swift */,
@@ -148,12 +123,10 @@
 				FF0000000000000000000010 /* Theme.swift */,
 				FF0000000000000000000011 /* RootView.swift */,
 				FF0000000000000000000012 /* HomeView.swift */,
-				FF0000000000000000000013 /* StoreView.swift */,
 				FF0000000000000000000014 /* AppsView.swift */,
 				FF0000000000000000000015 /* ConsoleView.swift */,
 				FF0000000000000000000016 /* AboutView.swift */,
 				FF00000000000000000000A6 /* DocumentPicker.swift */,
-				FF00000000000000000000A5 /* CloudView.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -237,14 +210,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BB0000000000000000000001 /* DiPlayApp.swift in Sources */,
-				BB0000000000000000000002 /* Keccak.swift in Sources */,
-				BB0000000000000000000003 /* CloudCrypto.swift in Sources */,
-				BB0000000000000000000020 /* Integrity.swift in Sources */,
-				BB0000000000000000000004 /* CanonicalJSON.swift in Sources */,
-				BB0000000000000000000005 /* Manifest.swift in Sources */,
-				BB0000000000000000000006 /* StreamDownloader.swift in Sources */,
-				BB0000000000000000000007 /* License.swift in Sources */,
-				BB0000000000000000000019 /* AppUpdate.swift in Sources */,
+				BB0000000000000000000003 /* BinaryUtils.swift in Sources */,
 				BB0000000000000000000008 /* AdbKey.swift in Sources */,
 				BB00000000000000000000A4 /* SelfTest.swift in Sources */,
 				BB00000000000000000000A3 /* ApkSigner.swift in Sources */,
@@ -260,12 +226,10 @@
 				BB0000000000000000000010 /* Theme.swift in Sources */,
 				BB0000000000000000000011 /* RootView.swift in Sources */,
 				BB0000000000000000000012 /* HomeView.swift in Sources */,
-				BB0000000000000000000013 /* StoreView.swift in Sources */,
 				BB0000000000000000000014 /* AppsView.swift in Sources */,
 				BB0000000000000000000015 /* ConsoleView.swift in Sources */,
 				BB0000000000000000000016 /* AboutView.swift in Sources */,
 				BB00000000000000000000A6 /* DocumentPicker.swift in Sources */,
-				BB00000000000000000000A5 /* CloudView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -325,14 +289,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DiPlay/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.0.1;
+				MARKETING_VERSION = 3.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.xiaoan.diplay.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -346,14 +310,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DiPlay/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.0.1;
+				MARKETING_VERSION = 3.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.xiaoan.diplay.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

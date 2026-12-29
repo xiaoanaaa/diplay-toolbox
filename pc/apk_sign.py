@@ -7,7 +7,7 @@
 
 零依赖的原因：工具箱 exe 要能单文件分发，不能要求用户装 Android SDK，
 也不能把 cryptography 这种 C 扩展打进 exe（会拖慢启动、体积暴涨）。
-Ed25519 验签已经是同样思路（cloud_remote.py 里的纯 Python 实现）。
+Ed25519 验签思路相同（纯 Python 实现，无第三方依赖）。
 
 算法细节与官方 apksigner 逐字段比对过（参考 DiPlayIOS/tools/apk_sign_ref.py
 与 DiPlayIOS/DiPlay/Core/ApkSignDer.swift）：

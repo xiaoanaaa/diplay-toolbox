@@ -13,7 +13,7 @@ enum LaunchArgs {
     }
 }
 
-/// 车机平台：云端安装包前缀与适用车型。
+/// 车机平台：安装包文件名前缀与适用车型。
 ///
 /// 平台表与手机版工具箱 `Platform.java`、PC 端《三平台签名.py》保持一致（当前 5 个）。
 /// 名字叫「三平台签名」是历史叫法，实际早已扩到 5 个：同证书规则、仅序列号不同。
@@ -42,7 +42,7 @@ struct CarPlatform: Identifiable, Hashable {
         return all.first { $0.id == id } ?? all[0]
     }
 
-    /// 云端文件名是否属于本平台（形如 wt-DiPlayStore.apk）
+    /// 安装包文件名是否属于本平台（形如 wt-DiPlayStore.apk）
     func matches(fileName: String) -> Bool {
         return fileName.hasPrefix(prefix + "-")
     }

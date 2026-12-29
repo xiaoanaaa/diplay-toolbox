@@ -152,7 +152,7 @@ struct BusyOverlay: View {
     }
 }
 
-// MARK: - 平台胶囊选择器（云端 / 商店两页共用）
+// MARK: - 平台胶囊选择器（本地安装按平台匹配 APK）
 
 struct PlatformChips: View {
     @EnvironmentObject private var state: AppState
@@ -210,7 +210,7 @@ struct PlatformCard: View {
                     Text("车机平台")
                         .font(.system(size: 14, weight: .semibold))
                     Spacer()
-                    Text("清单：\(state.manifestSource) · \(state.manifest?.files.count ?? 0) 项")
+                    Text("纯本地运行")
                         .font(.system(size: 12))
                         .foregroundColor(Theme.textSecondary)
                 }

@@ -7,7 +7,7 @@ import CryptoKit
 //   即时生成 RSA 2048 -> 自签证书（把平台序列号写进 serialNumber）-> V1 + V2
 // 密钥只在内存，方法返回即释放。
 //
-// 算法细节是与官方 apksigner 逐个字段比对出来的（见 tools/apk_sign_ref.py 的注释）：
+// 算法细节是与官方 apksigner 逐个字段比对出来的：
 //   · v1：MANIFEST.MF 每段摘要 + CERT.SF 整清单与逐段摘要 + PKCS#7 detached
 //   · v2：三段各自按 1MB 分块，但只做一次 0x5a 收尾，块数按三段合计
 //   · EOCD 里有两个不同的 CD 偏移：写进文件的是真实 CD 位置，参与摘要的是签名块起点
